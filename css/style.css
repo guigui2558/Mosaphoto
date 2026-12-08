@@ -216,3 +216,10 @@ select { background: var(--panel-2); color: var(--text); border: 1px solid var(-
 @media (max-width: 400px) {
   .brand span { display: none; }
 }
+
+/* Erreurs avec code */
+.errbox, .result.error { font-size: 12.5px; line-height: 1.45; border-radius: 8px; padding: 9px 11px; display: grid; gap: 3px;
+  background: rgba(255, 107, 107, .1); border: 1px solid rgba(255, 107, 107, .35); color: var(--text); text-align: left; }
+.errbox b, .result.error b { color: #ff9a9a; }
+.errbox small, .result.error small { color: var(--muted); word-break: break-word; }
+.errbox .code, .result.error .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; background: rgba(255, 107, 107, .2); color: #ffb3b3; padding: 1px 6px; border-radius: 4px; }

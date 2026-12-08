@@ -25,7 +25,7 @@
       <section class="block">
         <h2>Photo</h2>
         <label class="dropzone" id="dropzone">
-          <input type="file" id="fileInput" accept="image/*,.dng,.cr2,.cr3,.crw,.nef,.nrw,.arw,.srf,.sr2,.raf,.orf,.rw2,.pef,.srw,.raw,.3fr,.iiq,.erf,.kdc,.mrw,.x3f" hidden>
+          <input type="file" id="fileInput" accept="image/*,.dng,.cr2,.cr3,.crw,.nef,.nrw,.arw,.srf,.sr2,.raf,.orf,.rw2,.pef,.srw,.raw,.3fr,.iiq,.erf,.kdc,.mrw,.x3f,.rwl,.mos,.mef,.dcr,.gpr,.fff,.cap" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
           <strong class="desk">Glissez une photo ici</strong>
           <span class="desk">ou cliquez pour choisir · JPEG, PNG, RAW</span>
@@ -33,6 +33,7 @@
           <span class="touch">JPEG, PNG ou RAW (DNG, CR2, NEF, ARW…)</span>
         </label>
         <div class="fileinfo" id="fileinfo" hidden></div>
+        <div class="errbox" id="errorBox" role="alert" hidden></div>
       </section>
 
       <section class="block">
@@ -56,7 +57,9 @@
           <button data-value="image/jpeg" class="on">JPEG</button>
           <button data-value="image/webp" id="webpBtn">WebP</button>
           <button data-value="image/png">PNG<small>sans perte</small></button>
+          <button data-value="dng" id="dngBtn" hidden>DNG<small>Lightroom</small></button>
         </div>
+        <p class="hint" id="dngHint" hidden>DNG linéaire (comme le « DNG amélioré » de Lightroom) : débruité, mais balance des blancs, exposition, hautes lumières et profils restent réglables. Le curseur Exposition n’y est pas appliqué.</p>
         <label class="row" for="quality">Qualité <output id="qualityOut">92</output></label>
         <input type="range" id="quality" min="60" max="100" value="92">
         <button class="btn primary" id="exportBtn" disabled>
@@ -97,6 +100,7 @@
   </main>
 
   <script src="js/denoise-engine.js"></script>
+  <script src="js/dng-writer.js"></script>
   <script src="js/denoise-app.js"></script>
 </body>
 </html>

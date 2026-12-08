@@ -63,8 +63,9 @@
   }`;
   const FS_DECODE16 = COMMON + `
   uniform highp usampler2D uSrc;
+  uniform vec3 uMul;         // balance des blancs (les données RAW arrivent sans)
   void main() {
-    vec3 c = vec3(texelFetch(uSrc, ivec2(gl_FragCoord.xy), 0).rgb) / 65535.0;
+    vec3 c = vec3(texelFetch(uSrc, ivec2(gl_FragCoord.xy), 0).rgb) / 65535.0 * uMul;
     o = vec4(toOpp(sqrt(max(c, 0.0))), 1.0); // stabilisation de variance (bruit photonique)
   }`;
 
@@ -179,6 +180,8 @@
   uniform float uDetail;
   uniform float uExpo;
   uniform vec3 uOffset;      // décalage tuile → pixel de sortie
+  uniform vec3 uMul;         // balance des blancs appliquée au décodage
+  uniform mat3 uCam;         // couleurs de l'appareil (équilibrées) → sRGB linéaire
   float oetf(float x) { return x <= 0.0031308 ? 12.92 * x : 1.055 * pow(x, 1.0 / 2.4) - 0.055; }
   void main() {
     ivec2 p = ivec2(gl_FragCoord.xy) + ivec2(uOffset.xy);
@@ -190,9 +193,16 @@
       v.yz = texelFetch(uC, p, 0).xy;
     }
     vec3 rgb = fromOpp(v);
+    if (uRaw == 2) {
+      // Sortie linéaire pour DNG : couleurs natives de l'appareil, sans balance des blancs.
+      rgb = max(rgb, 0.0);
+      o = vec4(rgb * rgb / uMul, 1.0);
+      return;
+    }
     if (uRaw == 1) {
       rgb = max(rgb, 0.0);
-      rgb = rgb * rgb * uExpo;                 // retour au linéaire + exposition
+      rgb = min(rgb * rgb, 1.0);               // retour au linéaire ; saturation capteur = blanc
+      rgb = max(uCam * rgb, 0.0) * uExpo;      // couleurs appareil → sRGB, exposition
       rgb = vec3(oetf(min(rgb.r, 1.0)), oetf(min(rgb.g, 1.0)), oetf(min(rgb.b, 1.0)));
     }
     o = vec4(clamp(rgb, 0.0, 1.0), 1.0);
@@ -231,9 +241,11 @@
   function workReader(src) {
     const { data, width } = src;
     if (src.kind === 'rgb16') {
+      const m = src.mul || [1, 1, 1];
+      const mr = m[0] / 65535, mg = m[1] / 65535, mb = m[2] / 65535;
       return (x, y, out) => {
         const i = (y * width + x) * 3;
-        const r = Math.sqrt(data[i] / 65535), g = Math.sqrt(data[i + 1] / 65535), b = Math.sqrt(data[i + 2] / 65535);
+        const r = Math.sqrt(data[i] * mr), g = Math.sqrt(data[i + 1] * mg), b = Math.sqrt(data[i + 2] * mb);
         out[0] = (r + g + b) / 3; out[1] = (r - b) * 0.5; out[2] = (r - 2 * g + b) * 0.25;
       };
     }
@@ -329,6 +341,7 @@
       const f32 = () => this._tex(S, S, gl.RGBA32F, gl.RGBA, gl.FLOAT);
       this.t = { work: f32(), guide: f32(), nlm: f32(), yB: f32(), cA: f32(), cB: f32() };
       this.t.out = this._tex(S, S, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE);
+      this.t.outF = f32();
       this.fb = {};
       for (const k of Object.keys(this.t)) this.fb[k] = this._fbo(this.t[k]);
       this.src8 = null; this.src16 = null;
@@ -370,7 +383,9 @@
         const l = prog.loc[name];
         if (!l) continue;
         if (Array.isArray(v) || v instanceof Float32Array) {
-          if (v.length === 3 && name === 'uOffset') gl.uniform3fv(l, v); else gl.uniform1fv(l, v);
+          if (name === 'uCam') gl.uniformMatrix3fv(l, true, v);          // matrice ligne par ligne
+          else if (v.length === 3 && /^u(Offset|Mul)$/.test(name)) gl.uniform3fv(l, v);
+          else gl.uniform1fv(l, v);
         } else if (Number.isInteger(v) && /^u(Step|Bypass|Raw)$/.test(name)) gl.uniform1i(l, v);
         else gl.uniform1f(l, v);
       }
@@ -424,7 +439,11 @@
     async process(src, region, params, noise, onProgress, isCancelled) {
       const gl = this.gl;
       const R = region;
-      const out = new Uint8ClampedArray(R.w * R.h * 4);
+      // linear : sortie flottante linéaire (export DNG), sinon image 8 bits affichable.
+      const linear = !!params.linear && src.kind === 'rgb16';
+      const out = linear ? new Float32Array(R.w * R.h * 4) : new Uint8ClampedArray(R.w * R.h * 4);
+      const mul = src.mul || [1, 1, 1];
+      const cam = src.cam || [1, 0, 0, 0, 1, 0, 0, 0, 1];
       const tiles = [];
       for (let ty = R.y; ty < R.y + R.h; ty += TILE)
         for (let tx = R.x; tx < R.x + R.w; tx += TILE)
@@ -446,7 +465,7 @@
         const x1 = Math.min(src.width, tx + tw + OVERLAP), y1 = Math.min(src.height, ty + th + OVERLAP);
         const w = x1 - x0, h = y1 - y0;
         const srcTex = this._upload(src, x0, y0, w, h);
-        this._run(raw ? this.prog.dec16 : this.prog.dec8, 'work', w, h, { uSrc: srcTex });
+        this._run(raw ? this.prog.dec16 : this.prog.dec8, 'work', w, h, { uSrc: srcTex }, { uMul: mul });
         if (!params.bypass) {
           this._run(this.prog.guide, 'guide', w, h, { uWork: this.t.work });
           this._run(this.prog.nlm, 'nlm', w, h, { uWork: this.t.work, uGuide: this.t.guide }, { uK: kY, ...lutU }, 64);
@@ -470,15 +489,15 @@
           }
           this._chroma = from;
         }
-        this._run(this.prog.fin, 'out', tw, th, {
+        this._run(this.prog.fin, linear ? 'outF' : 'out', tw, th, {
           uWork: this.t.work, uY: params.bypass ? this.t.work : this.t[this._yTex], uC: params.bypass ? this.t.work : this.t[this._chroma],
         }, {
-          uBypass: params.bypass ? 1 : 0, uRaw: raw, uDetail: detail, uExpo: params.exposure || 1,
-          uOffset: [tx - x0, ty - y0, 0],
+          uBypass: params.bypass ? 1 : 0, uRaw: linear ? 2 : raw, uDetail: detail, uExpo: params.exposure || 1,
+          uOffset: [tx - x0, ty - y0, 0], uMul: mul, uCam: cam,
         });
-        gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
+        gl.pixelStorei(gl.PACK_ALIGNMENT, linear ? 4 : 1);
         gl.pixelStorei(gl.PACK_ROW_LENGTH, R.w);
-        gl.readPixels(0, 0, tw, th, gl.RGBA, gl.UNSIGNED_BYTE, out, ((ty - R.y) * R.w + (tx - R.x)) * 4);
+        gl.readPixels(0, 0, tw, th, gl.RGBA, linear ? gl.FLOAT : gl.UNSIGNED_BYTE, out, ((ty - R.y) * R.w + (tx - R.x)) * 4);
         gl.pixelStorei(gl.PACK_ROW_LENGTH, 0);
         if (onProgress) onProgress((n + 1) / tiles.length);
         if (tiles.length > 1) await tick();
@@ -498,12 +517,13 @@
   /* RAW : exposition automatique (comme dcraw : ~1 % des pixels saturés). */
   function autoExposure(src) {
     const { data, width, height } = src;
+    const m = src.mul || [1, 1, 1];
     const n = width * height;
     const step = Math.max(1, Math.floor(n / 200000));
     const vals = [];
     for (let i = 0; i < n; i += step) {
       const j = i * 3;
-      vals.push(Math.max(data[j], data[j + 1], data[j + 2]) / 65535);
+      vals.push(Math.min(1, Math.max(data[j] * m[0], data[j + 1] * m[1], data[j + 2] * m[2]) / 65535));
     }
     vals.sort((a, b) => a - b);
     const p = vals[Math.floor(vals.length * 0.99)] || 1;

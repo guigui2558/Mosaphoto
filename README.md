@@ -51,9 +51,18 @@ Onglet à part pour retirer le bruit numérique d'une photo, sans l'effet « pea
 - Pour les RAW, le traitement se fait **avant** la courbe de gamma, sur les données linéaires (bien plus efficace).
 - Visionneuse avant/après à 100 % / 200 %, déplaçable, avec un trait de comparaison et une mini-carte.
 - Export pleine résolution en JPEG, WebP ou PNG.
+- **Export DNG pour Lightroom** (fichiers RAW) : DNG linéaire 16 bits flottants, comme le « DNG amélioré »
+  de Lightroom. Débruité et dématricé, mais en couleurs natives de l'appareil, avec la matrice couleur,
+  la balance des blancs de prise de vue et les infos EXIF (vitesse, ouverture, ISO, objectif) :
+  balance des blancs, exposition, hautes lumières et profils restent réglables dans Lightroom / Camera Raw.
+- RAW testés : Canon (CR2, CR3), Nikon (NEF), Sony (ARW), Fujifilm (RAF, X-Trans), OM System / Olympus (ORF),
+  Panasonic (RW2), DNG (Leica, smartphones, drones). Le décodeur (LibRaw 2024) connaît les boîtiers jusqu'aux
+  EOS R1 / R5 II, Z6III, X100VI, A7C R…
+- Erreurs avec un code (RAW-01 fichier non reconnu, RAW-02 abîmé/incomplet, RAW-03 mémoire, RAW-04 ouvert en
+  local, RAW-05 décodeur non chargé, RAW-06 type non géré, IMG-01/02, GPU-01/02, EXP-01/02).
 
 Limites : nécessite WebGL2 ; le décodage RAW ne fonctionne qu'avec le site hébergé (pas en `file://`) ;
-les métadonnées EXIF ne sont pas recopiées ; les très grosses photos (> 40 Mpx) peuvent saturer la mémoire d'un téléphone.
+les métadonnées EXIF ne sont recopiées que dans le DNG ; les très grosses photos (> 40 Mpx) peuvent saturer la mémoire d'un téléphone.
 
 ## Fichiers
 
@@ -64,4 +73,5 @@ les métadonnées EXIF ne sont pas recopiées ; les très grosses photos (> 40 M
 - `js/app.js` — import, aperçu, rendu et export
 - `denoise.html`, `js/denoise-app.js` — page de débruitage
 - `js/denoise-engine.js` — moteur de débruitage (shaders WebGL2, estimation du bruit)
+- `js/dng-writer.js` — écriture du DNG linéaire (flottants 16 bits, Deflate)
 - `vendor/libraw-wasm/` — décodeur RAW (LibRaw en WebAssembly, voir `LICENSE-NOTICE.md`)
