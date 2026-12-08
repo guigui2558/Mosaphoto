@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mosaphoto — débruitage</title>
+  <meta name="description" content="Retirez le bruit numérique de vos photos (JPEG ou RAW) sans les lisser, directement dans le navigateur.">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="9" height="11" rx="1.5"/><rect x="13" y="3" width="9" height="6" rx="1.5"/><rect x="13" y="11" width="9" height="10" rx="1.5"/><rect x="2" y="16" width="9" height="5" rx="1.5"/></svg>
+      <span>Mosaphoto</span>
+    </div>
+    <nav class="tabs" aria-label="Outils">
+      <a href="index.html">Mosaïque</a>
+      <a href="denoise.html" class="on" aria-current="page">Débruitage</a>
+    </nav>
+    <div class="status" id="status">Choisissez une photo (JPEG, PNG ou RAW)</div>
+  </header>
+
+  <main class="layout">
+    <aside class="panel">
+      <section class="block">
+        <h2>Photo</h2>
+        <label class="dropzone" id="dropzone">
+          <input type="file" id="fileInput" accept="image/*,.dng,.cr2,.cr3,.crw,.nef,.nrw,.arw,.srf,.sr2,.raf,.orf,.rw2,.pef,.srw,.raw,.3fr,.iiq,.erf,.kdc,.mrw,.x3f" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+          <strong class="desk">Glissez une photo ici</strong>
+          <span class="desk">ou cliquez pour choisir · JPEG, PNG, RAW</span>
+          <strong class="touch">Choisir une photo</strong>
+          <span class="touch">JPEG, PNG ou RAW (DNG, CR2, NEF, ARW…)</span>
+        </label>
+        <div class="fileinfo" id="fileinfo" hidden></div>
+      </section>
+
+      <section class="block">
+        <h2>Réglages <button class="link" id="resetBtn" type="button">Réinitialiser</button></h2>
+        <label class="row" for="luma">Luminance <output id="lumaOut">40</output></label>
+        <input type="range" id="luma" min="0" max="100" value="40">
+        <label class="row" for="chroma">Couleur <output id="chromaOut">35</output></label>
+        <input type="range" id="chroma" min="0" max="100" value="35">
+        <label class="row" for="detail">Détails préservés <output id="detailOut">35</output></label>
+        <input type="range" id="detail" min="0" max="100" value="35">
+        <div id="rawOpts" hidden>
+          <label class="row" for="expo">Exposition <output id="expoOut">auto</output></label>
+          <input type="range" id="expo" min="-200" max="300" value="0" step="10">
+        </div>
+        <p class="hint">Luminance : le grain. Couleur : les taches colorées. Détails : remet un peu de texture d'origine pour un rendu naturel.</p>
+      </section>
+
+      <section class="block">
+        <h2>Export</h2>
+        <div class="seg" role="radiogroup" data-name="format">
+          <button data-value="image/jpeg" class="on">JPEG</button>
+          <button data-value="image/webp" id="webpBtn">WebP</button>
+          <button data-value="image/png">PNG<small>sans perte</small></button>
+        </div>
+        <label class="row" for="quality">Qualité <output id="qualityOut">92</output></label>
+        <input type="range" id="quality" min="60" max="100" value="92">
+        <button class="btn primary" id="exportBtn" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12m0 0-4-4m4 4 4-4M4 20h16"/></svg>
+          <span id="exportLabel">Télécharger la photo débruitée</span>
+          <i class="btn-fill" id="exportFill"></i>
+        </button>
+        <p class="result" id="result" hidden></p>
+        <button class="btn ghost" id="shareBtn" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0L8 7m4-4 4 4M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7"/></svg>
+          <span>Partager</span>
+        </button>
+      </section>
+    </aside>
+
+    <section class="stage dn-stage">
+      <div class="viewer" id="viewer">
+        <canvas id="view"></canvas>
+        <div class="split" id="split" hidden><span>Avant</span><i></i><span>Après</span></div>
+        <canvas class="nav" id="nav" hidden></canvas>
+        <div class="empty" id="empty">
+          <p>Ouvrez une photo pour comparer avant / après à 100 %.</p>
+          <p class="muted">Faites glisser l'image pour vous déplacer, et le trait central pour comparer.</p>
+        </div>
+        <div class="progress" id="progress" hidden role="progressbar" aria-valuemin="0" aria-valuemax="100">
+          <div class="track"><i id="progressFill"></i></div>
+          <span class="pill" id="progressText"></span>
+        </div>
+      </div>
+      <div class="viewbar" id="viewbar" hidden>
+        <div class="seg small" role="radiogroup" data-name="zoom">
+          <button data-value="1" class="on">100 %</button>
+          <button data-value="2">200 %</button>
+        </div>
+        <span class="meta" id="meta"></span>
+      </div>
+    </section>
+  </main>
+
+  <script src="js/denoise-engine.js"></script>
+  <script src="js/denoise-app.js"></script>
+</body>
+</html>

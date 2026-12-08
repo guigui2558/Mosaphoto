@@ -40,6 +40,21 @@ Aucune installation, aucun serveur : ouvrez `index.html` dans un navigateur
 
 Exemple : 60 photos (12,9 Mo d'originaux) → mosaïque 4K JPEG d'environ 0,4–3 Mo selon le contenu.
 
+## Débruitage (`denoise.html`)
+
+Onglet à part pour retirer le bruit numérique d'une photo, sans l'effet « peau lisse ».
+
+- **JPEG / PNG** et **RAW** (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2…), décodés dans le navigateur par LibRaw.
+- Le bruit est **mesuré** sur la photo (selon la luminosité), puis retiré par le GPU (WebGL2) :
+  moyennes non locales (NL-means) sur la luminance, ondelettes guidées par les contours sur la couleur
+  et sur le bruit à grosse échelle. Une part de la texture d'origine est remise (« Détails préservés »).
+- Pour les RAW, le traitement se fait **avant** la courbe de gamma, sur les données linéaires (bien plus efficace).
+- Visionneuse avant/après à 100 % / 200 %, déplaçable, avec un trait de comparaison et une mini-carte.
+- Export pleine résolution en JPEG, WebP ou PNG.
+
+Limites : nécessite WebGL2 ; le décodage RAW ne fonctionne qu'avec le site hébergé (pas en `file://`) ;
+les métadonnées EXIF ne sont pas recopiées ; les très grosses photos (> 40 Mpx) peuvent saturer la mémoire d'un téléphone.
+
 ## Fichiers
 
 - `index.html` — interface
@@ -47,3 +62,6 @@ Exemple : 60 photos (12,9 Mo d'originaux) → mosaïque 4K JPEG d'environ 0,4–
 - `js/layout.js` — moteur de composition (utilisable aussi sous Node : `require('./js/layout.js')`)
 - `js/layout-worker.js` — calcul de la composition en arrière-plan (Web Worker)
 - `js/app.js` — import, aperçu, rendu et export
+- `denoise.html`, `js/denoise-app.js` — page de débruitage
+- `js/denoise-engine.js` — moteur de débruitage (shaders WebGL2, estimation du bruit)
+- `vendor/libraw-wasm/` — décodeur RAW (LibRaw en WebAssembly, voir `LICENSE-NOTICE.md`)
