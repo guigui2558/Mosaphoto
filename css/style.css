@@ -223,3 +223,10 @@ select { background: var(--panel-2); color: var(--text); border: 1px solid var(-
 .errbox b, .result.error b { color: #ff9a9a; }
 .errbox small, .result.error small { color: var(--muted); word-break: break-word; }
 .errbox .code, .result.error .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; background: rgba(255, 107, 107, .2); color: #ffb3b3; padding: 1px 6px; border-radius: 4px; }
+
+/* Plein écran de la visionneuse */
+.iconbtn { width: auto; padding: 6px 9px; flex: none; }
+.iconbtn svg { width: 18px; height: 18px; }
+body.fs { overflow: hidden; }
+body.fs .dn-stage { position: fixed; inset: 0; z-index: 50; height: auto !important; min-height: 0; padding: 8px; background: var(--bg); }
+.viewer.fit { cursor: zoom-in; }

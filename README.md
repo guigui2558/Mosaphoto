@@ -51,10 +51,12 @@ Onglet à part pour retirer le bruit numérique d'une photo, sans l'effet « pea
 - Pour les RAW, le traitement se fait **avant** la courbe de gamma, sur les données linéaires (bien plus efficace).
 - Visionneuse avant/après à 100 % / 200 %, déplaçable, avec un trait de comparaison et une mini-carte.
 - Export pleine résolution en JPEG, WebP ou PNG.
-- **Export DNG pour Lightroom** (fichiers RAW) : DNG linéaire 16 bits flottants, comme le « DNG amélioré »
-  de Lightroom. Débruité et dématricé, mais en couleurs natives de l'appareil, avec la matrice couleur,
-  la balance des blancs de prise de vue et les infos EXIF (vitesse, ouverture, ISO, objectif) :
-  balance des blancs, exposition, hautes lumières et profils restent réglables dans Lightroom / Camera Raw.
+- **Export DNG pour Lightroom** (fichiers RAW). Capteurs de Bayer (Canon, Nikon, Sony, Panasonic, OM…) :
+  **DNG brut mosaïqué**, comme ceux d'Adobe DNG Converter : les valeurs du capteur, débruitées, avec
+  niveaux de noir/blanc, motif de Bayer, recadrage et orientation d'origine. Lightroom le traite comme le
+  RAW (mêmes profils et couleurs). Fujifilm X-Trans : DNG linéaire (16 bits flottants), comme le
+  « DNG amélioré » de Lightroom.
+- Visionneuse : vue « Ajusté » (photo entière), 100 %, 200 %, plein écran.
 - RAW testés : Canon (CR2, CR3), Nikon (NEF), Sony (ARW), Fujifilm (RAF, X-Trans), OM System / Olympus (ORF),
   Panasonic (RW2), DNG (Leica, smartphones, drones). Le décodeur (LibRaw 2024) connaît les boîtiers jusqu'aux
   EOS R1 / R5 II, Z6III, X100VI, A7C R…

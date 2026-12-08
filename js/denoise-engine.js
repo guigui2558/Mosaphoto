@@ -22,7 +22,8 @@
 
   const BINS = 16;          // niveaux de luminosité pour le profil de bruit
   const TILE = 768;         // taille utile d'une tuile
-  const OVERLAP = 64;       // marge (portée des filtres)
+  const OVERLAP = 64;        // marge (portée des filtres)
+  const VST_A = 0.002;       // décalage de la stabilisation de variance (tolère le bruit sous le noir)
   const NLM_R = 6;          // rayon de recherche NLM (fenêtre 13 × 13)
   const LEVELS = 5;         // niveaux d'ondelettes pour la couleur
 
@@ -42,6 +43,12 @@
   ivec2 cl(ivec2 p) { return clamp(p, ivec2(0), uSize - 1); }
   vec3 toOpp(vec3 c) { return vec3((c.r + c.g + c.b) / 3.0, (c.r - c.b) * 0.5, (c.r - 2.0 * c.g + c.b) * 0.25); }
   vec3 fromOpp(vec3 v) { float g = v.x - v.z * 4.0 / 3.0; float s = v.x + v.z * 2.0 / 3.0; return vec3(s + v.y, g, s - v.y); }
+  // Stabilisation de variance (bruit photonique) tolérant les valeurs un peu
+  // négatives que laisse le bruit autour du noir : f(x) = √(x + A) − √A.
+  const float VA = ${VST_A.toFixed(6)};
+  float vst(float x) { return sqrt(max(x + VA, 0.0)) - sqrt(VA); }
+  vec3 vst3(vec3 c) { return vec3(vst(c.r), vst(c.g), vst(c.b)); }
+  vec3 ivst3(vec3 y) { vec3 z = y + sqrt(VA); return z * z - VA; }
   uniform float uSigY[${BINS}];
   uniform float uSigC1[${BINS}];
   uniform float uSigC2[${BINS}];
@@ -64,9 +71,10 @@
   const FS_DECODE16 = COMMON + `
   uniform highp usampler2D uSrc;
   uniform vec3 uMul;         // balance des blancs (les données RAW arrivent sans)
+  uniform vec2 uLin;         // (échelle, noir) : valeur 16 bits → signal (0 = noir, 1 = saturation)
   void main() {
-    vec3 c = vec3(texelFetch(uSrc, ivec2(gl_FragCoord.xy), 0).rgb) / 65535.0 * uMul;
-    o = vec4(toOpp(sqrt(max(c, 0.0))), 1.0); // stabilisation de variance (bruit photonique)
+    vec3 c = (vec3(texelFetch(uSrc, ivec2(gl_FragCoord.xy), 0).rgb) / 65535.0 * uLin.x - uLin.y) * uMul;
+    o = vec4(toOpp(vst3(c)), 1.0);
   }`;
 
   // Guide : luminance légèrement lissée (3 × 3) pour comparer les voisinages.
@@ -195,13 +203,11 @@
     vec3 rgb = fromOpp(v);
     if (uRaw == 2) {
       // Sortie linéaire pour DNG : couleurs natives de l'appareil, sans balance des blancs.
-      rgb = max(rgb, 0.0);
-      o = vec4(rgb * rgb / uMul, 1.0);
+      o = vec4(ivst3(rgb) / uMul, 1.0);
       return;
     }
     if (uRaw == 1) {
-      rgb = max(rgb, 0.0);
-      rgb = min(rgb * rgb, 1.0);               // retour au linéaire ; saturation capteur = blanc
+      rgb = clamp(ivst3(rgb), 0.0, 1.0);       // retour au linéaire ; saturation capteur = blanc
       rgb = max(uCam * rgb, 0.0) * uExpo;      // couleurs appareil → sRGB, exposition
       rgb = vec3(oetf(min(rgb.r, 1.0)), oetf(min(rgb.g, 1.0)), oetf(min(rgb.b, 1.0)));
     }
@@ -242,10 +248,12 @@
     const { data, width } = src;
     if (src.kind === 'rgb16') {
       const m = src.mul || [1, 1, 1];
-      const mr = m[0] / 65535, mg = m[1] / 65535, mb = m[2] / 65535;
+      const k = (src.scale || 1) / 65535, z = src.black || 0;
+      const sa = Math.sqrt(VST_A);
+      const f = (v, mc) => Math.sqrt(Math.max((v * k - z) * mc + VST_A, 0)) - sa;
       return (x, y, out) => {
         const i = (y * width + x) * 3;
-        const r = Math.sqrt(data[i] * mr), g = Math.sqrt(data[i + 1] * mg), b = Math.sqrt(data[i + 2] * mb);
+        const r = f(data[i], m[0]), g = f(data[i + 1], m[1]), b = f(data[i + 2], m[2]);
         out[0] = (r + g + b) / 3; out[1] = (r - b) * 0.5; out[2] = (r - 2 * g + b) * 0.25;
       };
     }
@@ -385,6 +393,7 @@
         if (Array.isArray(v) || v instanceof Float32Array) {
           if (name === 'uCam') gl.uniformMatrix3fv(l, true, v);          // matrice ligne par ligne
           else if (v.length === 3 && /^u(Offset|Mul)$/.test(name)) gl.uniform3fv(l, v);
+          else if (v.length === 2 && name === 'uLin') gl.uniform2fv(l, v);
           else gl.uniform1fv(l, v);
         } else if (Number.isInteger(v) && /^u(Step|Bypass|Raw)$/.test(name)) gl.uniform1i(l, v);
         else gl.uniform1f(l, v);
@@ -465,7 +474,7 @@
         const x1 = Math.min(src.width, tx + tw + OVERLAP), y1 = Math.min(src.height, ty + th + OVERLAP);
         const w = x1 - x0, h = y1 - y0;
         const srcTex = this._upload(src, x0, y0, w, h);
-        this._run(raw ? this.prog.dec16 : this.prog.dec8, 'work', w, h, { uSrc: srcTex }, { uMul: mul });
+        this._run(raw ? this.prog.dec16 : this.prog.dec8, 'work', w, h, { uSrc: srcTex }, { uMul: mul, uLin: [src.scale || 1, src.black || 0] });
         if (!params.bypass) {
           this._run(this.prog.guide, 'guide', w, h, { uWork: this.t.work });
           this._run(this.prog.nlm, 'nlm', w, h, { uWork: this.t.work, uGuide: this.t.guide }, { uK: kY, ...lutU }, 64);

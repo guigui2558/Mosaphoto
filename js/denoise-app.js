@@ -10,6 +10,7 @@
     raw: { luma: 70, chroma: 70, detail: 25 },
   };
   const STRIP = 768; // hauteur des bandes à l'export
+  const BASE_EV = 0.5;
 
   // Codes d'erreur affichés à l'utilisateur : [titre, explication].
   const ERRORS = {
@@ -70,7 +71,7 @@
     result: $('result'), shareBtn: $('shareBtn'), webpBtn: $('webpBtn'),
     viewer: $('viewer'), view: $('view'), split: $('split'), nav: $('nav'), empty: $('empty'),
     progress: $('progress'), progressFill: $('progressFill'), progressText: $('progressText'),
-    viewbar: $('viewbar'), meta: $('meta'), errorBox: $('errorBox'), dngBtn: $('dngBtn'), dngHint: $('dngHint'),
+    viewbar: $('viewbar'), meta: $('meta'), fsBtn: $('fsBtn'), errorBox: $('errorBox'), dngBtn: $('dngBtn'), dngHint: $('dngHint'),
   };
 
   const state = {
@@ -116,7 +117,8 @@
     const s = state.s;
     return {
       luma: s.luma / 100, chroma: s.chroma / 100, detail: s.detail / 100,
-      exposure: state.img && state.img.kind === 'raw' ? state.img.autoExpo * Math.pow(2, s.ev) : 1,
+      // RAW : exposition de base +0,5 IL (proche du rendu par défaut de Lightroom), réglable.
+      exposure: state.img && state.img.kind === 'raw' ? Math.pow(2, BASE_EV + s.ev) : 1,
       bypass: !!bypass,
     };
   }
@@ -219,19 +221,31 @@
   const flat3 = (rows) => (rows || []).slice(0, 3).flatMap((r) => Array.from(r || []).slice(0, 3));
   const useful = (m) => m.length === 9 && m.every(Number.isFinite) && m.some((v) => Math.abs(v) > 1e-6);
 
-  // Bordures à retirer (zone utile du capteur), dans l'orientation de l'image sortie.
-  function insetCrop(meta, W, H) {
+  // Correspondances image sortie ↔ capteur (LibRaw tourne l'image selon `flip`).
+  function sensorMap(flip, SW, SH) {
+    return {
+      toSensor(R, C) {
+        let r = R, c = C;
+        if (flip & 4) { const t = r; r = c; c = t; }
+        if (flip & 2) r = SH - 1 - r;
+        if (flip & 1) c = SW - 1 - c;
+        return [r, c];
+      },
+      toOut(r, c) {
+        if (flip & 1) c = SW - 1 - c;
+        if (flip & 2) r = SH - 1 - r;
+        return flip & 4 ? [c, r] : [r, c];
+      },
+    };
+  }
+
+  // Zone utile du capteur (sans les bordures), en coordonnées capteur.
+  function sensorCrop(meta, SW, SH) {
     const cr = (meta.raw_inset_crops || [])[0];
     if (!cr || !cr.cwidth || !cr.cheight || cr.cleft === 65535) return null;
-    const flip = meta.flip || 0;
-    const rot = flip === 5 || flip === 6;
-    const SW = rot ? H : W, SH = rot ? W : H;
-    const sx = cr.cleft - (meta.left_margin || 0), sy = cr.ctop - (meta.top_margin || 0);
-    const L = sx, T = sy, R = SW - sx - cr.cwidth, B = SH - sy - cr.cheight;
-    if ([L, T, R, B].some((v) => v < 0 || v > 64)) return null;
-    const m = { 0: [L, T, R, B], 3: [R, B, L, T], 5: [T, R, B, L], 6: [B, L, T, R] }[flip];
-    if (!m) return null;
-    return { x: m[0], y: m[1], w: W - m[0] - m[2], h: H - m[1] - m[3] };
+    const x = cr.cleft - (meta.left_margin || 0), y = cr.ctop - (meta.top_margin || 0);
+    if (x < 0 || y < 0 || x + cr.cwidth > SW || y + cr.cheight > SH || x > 64 || y > 64) return null;
+    return { x, y, w: cr.cwidth, h: cr.cheight };
   }
 
   async function decodeRaw(file) {
@@ -243,31 +257,43 @@
     let buf;
     try { buf = new Uint8Array(await file.arrayBuffer()); } catch (e) { throw new AppError(isMemoryError(e) ? 'RAW-03' : 'RAW-02', String(e.message || e)); }
     if (buf.length < 4096) throw new AppError('RAW-02', `fichier de ${buf.length} octets`);
-    let raw;
-    try { raw = new LibRaw(); } catch (e) { throw new AppError('RAW-05', String(e.message || e)); }
+    let probe = null, raw = null;
     try {
-      // Sortie linéaire 16 bits, couleurs natives du capteur, SANS balance des blancs :
-      // le débruitage se fait avant tout développement, et le DNG garde toute la latitude.
+      // 1) Données brutes du capteur et niveaux de noir / blanc (lecture simple).
+      try { probe = new LibRaw(); } catch (e) { throw new AppError('RAW-05', String(e.message || e)); }
+      await probe.open(buf.slice(), {});
+      const rd = await probe.rawImageData().catch(() => null);
+      const mp = (await probe.metadata(true).catch(() => null)) || {};
+      probe.dispose(); probe = null;
+      if (mp.is_foveon) throw new AppError('RAW-06', 'capteur Foveon');
+      if (mp.colors && mp.colors !== 3) throw new AppError('RAW-06', `${mp.colors} couleurs`);
+      progress(0.3, 'Décodage du RAW…');
+
+      // 2) Image dématricée, linéaire 16 bits, couleurs natives, sans balance des blancs
+      //    ni soustraction du noir (on la fait nous-mêmes sans couper le bruit sous zéro).
+      raw = new LibRaw();
       await raw.open(buf, {
         outputBps: 16, gamm: [1, 1, 0, 0, 0, 0], noAutoBright: true, useCameraWb: false, useAutoWb: false,
-        userMul: [1, 1, 1, 1], outputColor: 0, userQual: 3, highlight: 0,
+        userMul: [1, 1, 1, 1], outputColor: 0, userQual: 3, highlight: 0, userBlack: 0, userCblack: [0, 0, 0, 0],
       });
-      progress(0.4, 'Décodage du RAW…');
-      const meta = (await raw.metadata(true).catch(() => null)) || {};
-      if (meta.is_foveon) throw new AppError('RAW-06', 'capteur Foveon');
-      if (meta.colors && meta.colors !== 3) throw new AppError('RAW-06', `${meta.colors} couleurs`);
+      progress(0.45, 'Décodage du RAW…');
       const im = await raw.imageData();
+      const meta = (await raw.metadata(true).catch(() => null)) || mp;
       if (!im || !im.data || !im.width) {
         // Appareil identifié mais pas d'image : fichier tronqué ou abîmé.
-        if (meta.camera_make) throw new AppError('RAW-02', `${meta.camera_make} ${meta.camera_model || ''} reconnu, mais les données image sont illisibles`);
+        if (mp.camera_make) throw new AppError('RAW-02', `${mp.camera_make} ${mp.camera_model || ''} reconnu, mais les données image sont illisibles`);
         throw new AppError('RAW-01', 'aucune image décodée');
       }
       if (im.colors !== 3 || im.bits !== 16) throw new AppError('RAW-06', `${im.colors} canaux, ${im.bits} bits`);
 
       const cd = meta.color_data || {};
+      const white = (cd.maximum > 0 ? cd.maximum : (mp.color_data || {}).maximum) || 65535;
+      let black = (mp.color_data || {}).black || 0;
+      if (!(black >= 0 && black < white * 0.5)) black = 0;
+
       // Balance des blancs de prise de vue (sinon lumière du jour).
       let wb = Array.from(cd.cam_mul || []).slice(0, 3);
-      if (!(wb.length === 3 && wb.every((v) => v > 0))) wb = Array.from(cd.pre_mul || []).slice(0, 3);
+      if (!(wb.length === 3 && wb.every((v) => v > 0))) wb = Array.from((mp.color_data || {}).pre_mul || []).slice(0, 3);
       if (!(wb.length === 3 && wb.every((v) => v > 0))) wb = [1, 1, 1];
       const mn = Math.min(...wb);
       const mul = wb.map((v) => v / mn);
@@ -282,28 +308,55 @@
       }
       if (!useful(cm)) {
         const ic = inv3(cam);
-        const pm = Array.from(cd.pre_mul || []).slice(0, 3);
-        if (ic && pm.every((v) => v > 0)) cm = mul3(ic, XYZ_TO_SRGB).map((v, k) => v / pm[Math.floor(k / 3)]);
-        else cm = XYZ_TO_SRGB.slice();
+        cm = ic ? mul3(ic, XYZ_TO_SRGB) : XYZ_TO_SRGB.slice();
       }
       const inv = wb.map((v) => 1 / v);
       const mx = Math.max(...inv);
 
-      let W = im.width, H = im.height, data = im.data;
-      const crop = insetCrop(meta, W, H);
-      if (crop && (crop.x || crop.y || crop.w !== W || crop.h !== H)) {
-        for (let y = 0; y < crop.h; y++) {
-          const from = ((y + crop.y) * W + crop.x) * 3;
-          data.copyWithin(y * crop.w * 3, from, from + crop.w * 3);
+      // Géométrie capteur → image et zone utile.
+      const flip = meta.flip || 0;
+      const SW = rd ? rd.width : (flip & 4 ? im.height : im.width);
+      const SH = rd ? rd.height : (flip & 4 ? im.width : im.height);
+      const geomOk = (flip & 4 ? SH : SW) === im.width && (flip & 4 ? SW : SH) === im.height;
+      const map = sensorMap(flip, SW, SH);
+      const sc = geomOk ? sensorCrop(mp, SW, SH) : null;
+      let W = im.width, H = im.height, data = im.data, off = { x: 0, y: 0 };
+      if (sc) {
+        const [r0, c0] = map.toOut(sc.y, sc.x), [r1, c1] = map.toOut(sc.y + sc.h - 1, sc.x + sc.w - 1);
+        const x = Math.min(c0, c1), y = Math.min(r0, r1), cw = Math.abs(c1 - c0) + 1, ch = Math.abs(r1 - r0) + 1;
+        for (let yy = 0; yy < ch; yy++) {
+          const from = ((yy + y) * W + x) * 3;
+          data.copyWithin(yy * cw * 3, from, from + cw * 3);
         }
-        W = crop.w; H = crop.h;
+        W = cw; H = ch; off = { x, y };
         data = data.subarray(0, W * H * 3);
       }
-      const make = meta.camera_make || '', model = meta.camera_model || '';
-      const lens = meta.lens ? (meta.lens.Lens || (meta.lens.makernotes && meta.lens.makernotes.Lens) || '') : '';
+
+      // DNG mosaïqué possible : capteur de Bayer (motif 2 × 2) et rotation standard.
+      let cfa = null;
+      const filters = meta.filters >>> 0;
+      const FC = (r, c) => { const v = (filters >>> ((((r << 1) & 14) | (c & 1)) << 1)) & 3; return v === 3 ? 1 : v; };
+      const orientation = { 0: 1, 3: 3, 5: 8, 6: 6 }[flip];
+      if (rd && rd.data && geomOk && orientation && filters > 1000 && (meta.cdesc || 'RGBG') === 'RGBG') {
+        let periodic = true;
+        for (let r = 0; r < 8; r++) for (let c = 0; c < 2; c++) if (FC(r, c) !== FC(r & 1, c)) periodic = false;
+        const pattern = [FC(0, 0), FC(0, 1), FC(1, 0), FC(1, 1)];
+        if (periodic && pattern.includes(0) && pattern.includes(2)) {
+          cfa = {
+            raw: rd.data, rawW: rd.raw_width || SW, tm: rd.top_margin || 0, lm: rd.left_margin || 0,
+            SW, SH, map, FC, pattern, orientation, black, white, off,
+            crop: sc || { x: 0, y: 0, w: SW, h: SH },
+          };
+        }
+      }
+
+      const make = meta.camera_make || mp.camera_make || '', model = meta.camera_model || mp.camera_model || '';
+      const lensInfo = meta.lens || mp.lens;
+      const lens = lensInfo ? (lensInfo.Lens || (lensInfo.makernotes && lensInfo.makernotes.Lens) || '') : '';
       return {
-        kind: 'raw', W, H, camera: [make, model].filter(Boolean).join(' ').trim(),
-        src: { kind: 'rgb16', data, width: W, height: H, mul, cam },
+        kind: 'raw', W, H, camera: [make, model].filter(Boolean).join(' ').trim(), cfa,
+        // valeur 16 bits × scale − black = signal (0 = noir, 1 = saturation du capteur)
+        src: { kind: 'rgb16', data, width: W, height: H, mul, cam, scale: white / (white - black), black: black / (white - black) },
         dng: {
           make, model,
           uniqueModel: [meta.normalized_make || make, meta.normalized_model || model].filter(Boolean).join(' '),
@@ -314,7 +367,7 @@
     } catch (e) {
       throw rawError(e);
     } finally {
-      try { raw.dispose(); } catch (e) { /* déjà libéré */ }
+      for (const r of [probe, raw]) if (r) { try { r.dispose(); } catch (e) { /* déjà libéré */ } }
     }
   }
 
@@ -342,6 +395,9 @@
     els.fileinfo.hidden = false;
     els.rawOpts.hidden = img.kind !== 'raw';
     els.dngBtn.hidden = img.kind !== 'raw';
+    els.dngHint.textContent = img.cfa
+      ? 'DNG brut, comme ceux d’Adobe DNG Converter : Lightroom le traite comme le RAW d’origine (mêmes couleurs, profils, balance des blancs, hautes lumières). Seul le bruit est retiré. Le curseur Exposition n’y est pas appliqué.'
+      : 'DNG linéaire (comme le « DNG amélioré » de Lightroom) : débruité et dématricé, mais balance des blancs, exposition et profils restent réglables. Le curseur Exposition n’y est pas appliqué.';
     if (img.kind !== 'raw' && state.s.format === 'dng') setFormat('image/jpeg');
   }
 
@@ -366,7 +422,7 @@
     els.chroma.value = s.chroma; els.chromaOut.textContent = s.chroma;
     els.detail.value = s.detail; els.detailOut.textContent = s.detail;
     els.expo.value = Math.round(s.ev * 100);
-    els.expoOut.textContent = s.ev === 0 ? 'auto' : `${s.ev > 0 ? '+' : ''}${s.ev.toFixed(1).replace('.', ',')} IL`;
+    els.expoOut.textContent = `${s.ev > 0 ? '+' : ''}${s.ev.toFixed(1).replace('.', ',')} IL`;
   }
 
   /* --------------------------------------------------------- navigateur */
@@ -385,7 +441,7 @@
         const i = ((y * k) * s.width + x * k) * 3, o = (y * w + x) * 3;
         d[o] = s.data[i]; d[o + 1] = s.data[i + 1]; d[o + 2] = s.data[i + 2];
       }
-      small = { kind: 'rgb16', data: d, width: w, height: h, mul: s.mul, cam: s.cam };
+      small = Object.assign({}, s, { data: d, width: w, height: h });
     } else {
       const d = new Uint8ClampedArray(w * h * 4);
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -415,11 +471,54 @@
 
   /* -------------------------------------------------------------- aperçu */
 
-  function computeRegion() {
+  // Vue "Ajusté" : photo entière, à partir d'une copie réduite (moyenne de blocs k × k)
+  // dont on mesure le bruit à part (il diminue avec la réduction).
+  function fitSource() {
+    const img = state.img;
+    const dpr = window.devicePixelRatio || 1;
+    const vr = els.viewer.getBoundingClientRect();
+    const k = Math.max(1, Math.ceil(Math.max(img.W / (vr.width * dpr), img.H / (vr.height * dpr))));
+    if (img.fit && img.fit.k === k) return img.fit;
+    if (k === 1) return (img.fit = { k, src: img.src, noise: img.noise, W: img.W, H: img.H });
+    const s = img.src, w = Math.floor(img.W / k), h = Math.floor(img.H / k);
+    const ch = s.kind === 'rgb16' ? 3 : 4;
+    const d = s.kind === 'rgb16' ? new Uint16Array(w * h * 3) : new Uint8ClampedArray(w * h * 4);
+    const acc = new Float64Array(w * ch), n = k * k;
+    for (let y = 0; y < h; y++) {
+      acc.fill(0);
+      for (let j = 0; j < k; j++) {
+        const row = (y * k + j) * img.W;
+        for (let x = 0; x < w; x++) {
+          const o = x * ch;
+          for (let i = 0; i < k; i++) {
+            const p = (row + x * k + i) * ch;
+            acc[o] += s.data[p]; acc[o + 1] += s.data[p + 1]; acc[o + 2] += s.data[p + 2];
+          }
+        }
+      }
+      for (let x = 0; x < w; x++) {
+        const o = (y * w + x) * ch, a = x * ch;
+        d[o] = Math.round(acc[a] / n); d[o + 1] = Math.round(acc[a + 1] / n); d[o + 2] = Math.round(acc[a + 2] / n);
+        if (ch === 4) d[o + 3] = 255;
+      }
+    }
+    const src = Object.assign({}, s, { data: d, width: w, height: h });
+    return (img.fit = { k, src, noise: Denoise.estimateNoise(src), W: w, H: h });
+  }
+
+  // Source affichée : photo entière réduite (Ajusté) ou pleine résolution (100 / 200 %).
+  function viewSource() {
+    const img = state.img;
+    if (state.view.zoom === 0) return fitSource();
+    return { k: 0, src: img.src, noise: img.noise, W: img.W, H: img.H };
+  }
+
+  function computeRegion(vs) {
     const img = state.img;
     const dpr = window.devicePixelRatio || 1;
     const vr = els.viewer.getBoundingClientRect();
     const z = state.view.zoom;
+    if (z === 0) return { x: 0, y: 0, w: vs.W, h: vs.H };
     // 100 % = 1 pixel de la photo par pixel physique de l'écran.
     const w = Math.min(img.W, Math.ceil(vr.width * dpr / z));
     const h = Math.min(img.H, Math.ceil(vr.height * dpr / z));
@@ -436,24 +535,29 @@
     const vr = els.viewer.getBoundingClientRect();
     if (vr.width < 2 || vr.height < 2) return;
     const token = ++renderToken;
-    const R = computeRegion();
-    const sameRegion = state.region && R.x === state.region.x && R.y === state.region.y && R.w === state.region.w && R.h === state.region.h;
-    state.region = R;
+    const vs = viewSource();
+    const R = computeRegion(vs);
+    const key = `${state.view.zoom}:${vs.k}:${R.x}:${R.y}:${R.w}:${R.h}`;
+    const sameRegion = state.regionKey === key;
+    state.region = R; state.regionKey = key;
     const dpr = window.devicePixelRatio || 1;
     const z = state.view.zoom;
     els.view.width = R.w; els.view.height = R.h;
-    els.view.style.width = (R.w * z / dpr) + 'px';
-    els.view.style.height = (R.h * z / dpr) + 'px';
+    const css = z === 0 ? Math.min(vr.width / R.w, vr.height / R.h) : z / dpr;
+    els.view.style.width = (R.w * css) + 'px';
+    els.view.style.height = (R.h * css) + 'px';
     els.view.style.transform = 'translate(-50%, -50%)';
     els.viewer.classList.toggle('pixelated', z > 1);
-    drawNav();
+    els.viewer.classList.toggle('fit', z === 0);
+    els.nav.hidden = z === 0;
+    if (z !== 0) drawNav();
     updateMeta();
     const needBefore = full || !sameRegion || !state.before;
     clearTimeout(afterTimer);
     withEngine(async () => {
       if (token !== renderToken) return;
       if (needBefore) {
-        state.before = await getEngine().process(state.img.src, R, params(true), state.img.noise);
+        state.before = await getEngine().process(vs.src, R, params(true), vs.noise);
         state.after = null;
         if (token === renderToken) compose();
       }
@@ -461,10 +565,10 @@
       // le "après" est un peu plus long : on attend que l'utilisateur ait fini de bouger
       afterTimer = setTimeout(() => {
         if (token !== renderToken) return;
-        progress(0.5, 'Débruitage de la zone…');
+        progress(0.5, z === 0 ? 'Débruitage de l’aperçu…' : 'Débruitage de la zone…');
         withEngine(async () => {
           if (token !== renderToken) return;
-          const out = await getEngine().process(state.img.src, R, params(false), state.img.noise);
+          const out = await getEngine().process(vs.src, R, params(false), vs.noise);
           if (token !== renderToken) return;
           state.after = out;
           compose();
@@ -501,7 +605,9 @@
 
   function updateMeta() {
     const R = state.region;
-    els.meta.textContent = `Zone ${R.w} × ${R.h} px · déplacez l'image, glissez le trait pour comparer`;
+    els.meta.textContent = state.view.zoom === 0
+      ? 'Photo entière (aperçu réduit) · touchez un endroit pour l’examiner à 100 %'
+      : `Zone ${R.w} × ${R.h} px · déplacez l'image, glissez le trait pour comparer`;
   }
 
   /* ------------------------------------------------------- interactions */
@@ -526,7 +632,7 @@
       const cr = els.view.getBoundingClientRect();
       state.split = Math.min(1, Math.max(0, (e.clientX - cr.left) / cr.width));
       compose();
-    } else {
+    } else if (state.view.zoom !== 0) {
       // déplacement fluide en CSS pendant le geste, calcul à la fin
       els.view.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
       els.split.style.transform = `translate(${dx}px, ${dy}px)`;
@@ -535,7 +641,15 @@
   const endDrag = (e) => {
     if (!drag) return;
     els.viewer.classList.remove('dragging');
-    if (drag.mode === 'pan' && drag.moved) {
+    if (drag.mode === 'pan' && state.view.zoom === 0) {
+      if (!drag.moved) {
+        // vue entière : un appui zoome à 100 % sur ce point
+        const cr = els.view.getBoundingClientRect();
+        state.view.cx = (e.clientX - cr.left) / cr.width * state.img.W;
+        state.view.cy = (e.clientY - cr.top) / cr.height * state.img.H;
+        setZoom(1);
+      }
+    } else if (drag.mode === 'pan' && drag.moved) {
       const dpr = window.devicePixelRatio || 1;
       const k = dpr / state.view.zoom; // pixels photo par pixel CSS
       state.view.cx = drag.cx - (e.clientX - drag.x) * k;
@@ -565,10 +679,30 @@
       const b = e.target.closest('button');
       if (!b || b.disabled) return;
       seg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
-      if (name === 'zoom') { state.view.zoom = +b.dataset.value; render(); }
+      if (name === 'zoom') setZoom(+b.dataset.value);
       else if (name === 'format') setFormat(b.dataset.value);
     });
   });
+
+  function setZoom(z) {
+    state.view.zoom = z;
+    document.querySelectorAll('[data-name="zoom"] button').forEach((x) => x.classList.toggle('on', +x.dataset.value === z));
+    render();
+  }
+
+  // Plein écran : la visionneuse occupe tout l'écran (et le navigateur passe en plein écran si possible).
+  function setFullscreen(on) {
+    document.body.classList.toggle('fs', on);
+    els.fsBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    els.fsBtn.title = on ? 'Quitter le plein écran' : 'Plein écran';
+    const de = document.documentElement;
+    if (on && de.requestFullscreen && !document.fullscreenElement) de.requestFullscreen().catch(() => {});
+    if (!on && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+    setTimeout(() => render(), 60);
+  }
+  els.fsBtn.addEventListener('click', () => setFullscreen(!document.body.classList.contains('fs')));
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && document.body.classList.contains('fs')) setFullscreen(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.classList.contains('fs')) setFullscreen(false); });
 
   let sliderTimer = 0;
   function onSlider(key, el, out, map) {
@@ -636,15 +770,53 @@
     return { blob, ext, type };
   }
 
-  // DNG linéaire pour Lightroom : débruité, couleurs natives, balance des blancs d'origine.
+  // DNG pour Lightroom. Capteur de Bayer : DNG mosaïqué (valeurs brutes débruitées,
+  // Lightroom fait tout le reste comme avec l'original). Sinon (X-Trans…) : DNG linéaire.
   async function exportDNG(img) {
-    if (typeof CompressionStream === 'undefined') throw new AppError('EXP-02', 'CompressionStream absent');
     const p = Object.assign(params(false), { linear: true });
-    const blob = await DNGWriter.writeLinearDNG({
-      width: img.W, height: img.H, band: 2 * DNGWriter.TILE,
-      getRows: (y, h, onP) => withEngine(() => getEngine().process(img.src, { x: 0, y, w: img.W, h }, p, img.noise, onP)),
-      onProgress: (f) => exportProgress(0.99 * f, 'Débruitage'),
-    }, Object.assign({}, img.dng, { noiseReduction: state.s.luma / 100 }));
+    const info = Object.assign({}, img.dng, { noiseReduction: state.s.luma / 100 });
+    const rows = (y, h, onP) => withEngine(() => getEngine().process(img.src, { x: 0, y, w: img.W, h }, p, img.noise, onP));
+    if (!img.cfa) {
+      if (typeof CompressionStream === 'undefined') throw new AppError('EXP-02', 'CompressionStream absent');
+      const blob = await DNGWriter.writeLinearDNG({
+        width: img.W, height: img.H, band: 2 * DNGWriter.TILE, getRows: rows,
+        onProgress: (f) => exportProgress(0.99 * f, 'Débruitage'),
+      }, info);
+      return { blob, ext: 'dng', type: 'image/x-adobe-dng' };
+    }
+    const c = img.cfa, s = img.src;
+    let out;
+    try { out = new Uint16Array(c.SW * c.SH); } catch (e) { throw new AppError('EXP-01', String(e.message || e)); }
+    for (let r = 0; r < c.SH; r++) {
+      const from = (r + c.tm) * c.rawW + c.lm;
+      out.set(c.raw.subarray(from, from + c.SW), r * c.SW);
+    }
+    const range = c.white - c.black;
+    const k = s.scale / 65535, z = s.black;
+    for (let y = 0; y < img.H; y += STRIP) {
+      const h = Math.min(STRIP, img.H - y);
+      const base = y / img.H, span = h / img.H;
+      const den = await rows(y, h, (f) => exportProgress(0.97 * (base + span * f), 'Débruitage'));
+      // Chaque photosite reçoit la correction (débruité − bruité) de SA couleur.
+      for (let j = 0; j < h; j++) {
+        const R = y + j + c.off.y;
+        for (let x = 0; x < img.W; x++) {
+          const [sr, sc] = c.map.toSensor(R, x + c.off.x);
+          const ch = c.FC(sr, sc);
+          const noisy = s.data[((y + j) * img.W + x) * 3 + ch] * k - z;
+          const i = sr * c.SW + sc;
+          const v = out[i] + (den[(j * img.W + x) * 4 + ch] - noisy) * range;
+          out[i] = v <= 0 ? 0 : v >= 65535 ? 65535 : Math.round(v);
+        }
+      }
+      await tick();
+    }
+    exportProgress(0.98, 'Écriture du DNG');
+    await tick();
+    const blob = DNGWriter.writeCfaDNG({
+      width: c.SW, height: c.SH, data: out, pattern: c.pattern, black: c.black, white: c.white,
+      crop: c.crop, orientation: c.orientation,
+    }, info);
     return { blob, ext: 'dng', type: 'image/x-adobe-dng' };
   }
 
