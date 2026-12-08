@@ -230,3 +230,13 @@ select { background: var(--panel-2); color: var(--text); border: 1px solid var(-
 body.fs { overflow: hidden; }
 body.fs .dn-stage { position: fixed; inset: 0; z-index: 50; height: auto !important; min-height: 0; padding: 8px; background: var(--bg); }
 .viewer.fit { cursor: zoom-in; }
+
+/* Conseils d'utilisation */
+.tips details { background: var(--panel-2); border-radius: 8px; padding: 0 10px; }
+.tips summary { cursor: pointer; padding: 9px 0; font-size: 13px; font-weight: 600; list-style: none; display: flex; justify-content: space-between; align-items: center; }
+.tips summary::-webkit-details-marker { display: none; }
+.tips summary::after { content: '+'; color: var(--muted); font-weight: 400; font-size: 16px; }
+.tips details[open] summary::after { content: '–'; }
+.tips ul, .tips ol { margin: 0 0 10px; padding-left: 18px; font-size: 12.5px; line-height: 1.5; color: var(--muted); display: grid; gap: 5px; }
+.tips p { margin: 0 0 10px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.tips b { color: var(--text); font-weight: 600; }

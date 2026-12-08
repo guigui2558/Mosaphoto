@@ -45,7 +45,7 @@
         <label class="row" for="detail">Détails préservés <output id="detailOut">35</output></label>
         <input type="range" id="detail" min="0" max="100" value="35">
         <div id="rawOpts" hidden>
-          <label class="row" for="expo">Exposition <output id="expoOut">auto</output></label>
+          <label class="row" for="expo">Exposition <output id="expoOut">0,0 IL</output></label>
           <input type="range" id="expo" min="-200" max="300" value="0" step="10">
         </div>
         <p class="hint">Luminance : le grain. Couleur : les taches colorées. Détails : remet un peu de texture d'origine pour un rendu naturel.</p>
@@ -73,6 +73,54 @@
           <span>Partager</span>
         </button>
       </section>
+
+      <section class="block tips">
+        <h2>Conseils d'utilisation</h2>
+        <details open>
+          <summary>Bien comparer</summary>
+          <ul>
+            <li><b>100 %</b> pour juger le bruit (1 pixel de la photo = 1 pixel de l'écran), <b>Ajusté</b> pour voir la photo entière. En vue Ajusté, touchez un endroit pour zoomer dessus.</li>
+            <li>Glissez le <b>trait blanc</b> pour comparer Avant / Après, glissez l'image pour vous déplacer, ou touchez la mini-carte.</li>
+            <li>Le bouton <b>plein écran</b> (sous la photo, à droite) agrandit la visionneuse ; Échap pour en sortir.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>Régler sans « effet peinture »</summary>
+          <ul>
+            <li>Commencez par <b>Couleur</b> : elle retire les taches colorées sans toucher aux détails, on peut la monter assez haut.</li>
+            <li>Montez la <b>Luminance</b> juste assez pour que le grain devienne fin et régulier. Trop haut, les aplats prennent un aspect aquarelle.</li>
+            <li><b>Détails préservés</b> entre 20 et 40 remet une texture naturelle ; plus haut, un peu de grain revient.</li>
+            <li>Repères : photo de jour à ISO bas, luminance 20–40 ; photo de nuit ou ISO élevés, 50–80. Vérifiez toujours à 100 % sur une zone unie <i>et</i> sur une zone détaillée.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>Workflow avec Lightroom (RAW)</summary>
+          <ol>
+            <li>Ouvrez le RAW ici, réglez le débruitage à 100 %.</li>
+            <li>Export : choisissez <b>DNG · Lightroom</b> et téléchargez.</li>
+            <li>Importez le DNG dans Lightroom et faites-y tous les autres réglages (exposition, balance des blancs, couleurs…), comme avec le RAW d'origine.</li>
+            <li>Dans Lightroom, laissez la <b>Réduction du bruit</b> (luminance et couleur) à 0 ou presque : c'est déjà fait.</li>
+          </ol>
+          <p>Le curseur Exposition ne sert qu'à l'aperçu et aux JPEG. Les RAW Fujifilm X-Trans sortent en DNG « linéaire » (couleurs pouvant légèrement différer de l'original dans Lightroom).</p>
+        </details>
+        <details>
+          <summary>Photos JPEG / smartphone</summary>
+          <ul>
+            <li>Débruitez <b>avant</b> tout autre traitement (accentuation, contraste, filtres) : ils renforcent le bruit.</li>
+            <li>Un JPEG très compressé a déjà perdu des détails : le résultat sera moins bon qu'avec un RAW.</li>
+            <li>Exportez en <b>PNG</b> si vous comptez retravailler la photo ensuite (pas de perte de qualité).</li>
+          </ul>
+        </details>
+        <details>
+          <summary>Bon à savoir</summary>
+          <ul>
+            <li>Tout est calculé sur votre appareil, rien n'est envoyé.</li>
+            <li>Les RAW ne s'ouvrent que depuis le site en ligne (pas en ouvrant le fichier .html).</li>
+            <li>Sur téléphone, les très grosses photos (plus de 40 Mpx) peuvent être lentes ou manquer de mémoire.</li>
+            <li>En cas de problème, un <b>code d'erreur</b> (RAW-01, GPU-02…) s'affiche : il aide à comprendre la cause.</li>
+          </ul>
+        </details>
+      </section>
     </aside>
 
     <section class="stage dn-stage">
@@ -83,6 +131,7 @@
         <div class="empty" id="empty">
           <p>Ouvrez une photo pour comparer avant / après à 100 %.</p>
           <p class="muted">Faites glisser l'image pour vous déplacer, et le trait central pour comparer.</p>
+          <p class="muted">Astuce : pour retravailler un RAW dans Lightroom, exportez-le en DNG (voir « Conseils d'utilisation »).</p>
         </div>
         <div class="progress" id="progress" hidden role="progressbar" aria-valuemin="0" aria-valuemax="100">
           <div class="track"><i id="progressFill"></i></div>
