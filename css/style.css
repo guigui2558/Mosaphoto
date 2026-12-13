@@ -240,3 +240,12 @@ body.fs .dn-stage { position: fixed; inset: 0; z-index: 50; height: auto !import
 .tips ul, .tips ol { margin: 0 0 10px; padding-left: 18px; font-size: 12.5px; line-height: 1.5; color: var(--muted); display: grid; gap: 5px; }
 .tips p { margin: 0 0 10px; font-size: 12px; line-height: 1.5; color: var(--muted); }
 .tips b { color: var(--text); font-weight: 600; }
+
+/* Bouton d'installation (PWA) */
+.installbtn { width: auto; flex: none; padding: 6px 12px; font-size: 13px; margin-left: 10px; }
+.installbtn svg { width: 16px; height: 16px; }
+@media (max-width: 820px) {
+  .installbtn { padding: 6px 10px; margin-left: auto; font-size: 12.5px; gap: 5px; }
+  .installbtn svg { width: 14px; height: 14px; }
+  .has-install .brand span { display: none; }
+}

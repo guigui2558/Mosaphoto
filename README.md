@@ -66,10 +66,19 @@ Onglet à part pour retirer le bruit numérique d'une photo, sans l'effet « pea
 Limites : nécessite WebGL2 ; le décodage RAW ne fonctionne qu'avec le site hébergé (pas en `file://`) ;
 les métadonnées EXIF ne sont recopiées que dans le DNG ; les très grosses photos (> 40 Mpx) peuvent saturer la mémoire d'un téléphone.
 
+## Installer comme une application (Android, ordinateur)
+
+Mosaphoto est une PWA : depuis le site en ligne, Chrome ou Edge proposent de l'installer
+(bouton **Installer** en haut à droite, ou menu ⋮ → *Installer l'application* / *Ajouter à l'écran d'accueil*).
+Elle s'ouvre alors en plein écran, avec son icône et des raccourcis Mosaïque / Débruitage
+(appui long sur l'icône), et fonctionne **hors ligne**, y compris le décodage RAW.
+Les mises à jour du site arrivent automatiquement à la prochaine ouverture avec une connexion.
+
 ## Fichiers
 
 - `index.html` — interface
 - `css/style.css` — styles
+- `manifest.webmanifest`, `sw.js`, `js/pwa.js`, `icons/` — installation (PWA) et mode hors ligne
 - `js/layout.js` — moteur de composition (utilisable aussi sous Node : `require('./js/layout.js')`)
 - `js/layout-worker.js` — calcul de la composition en arrière-plan (Web Worker)
 - `js/app.js` — import, aperçu, rendu et export
