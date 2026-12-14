@@ -4,7 +4,7 @@
  * version (le cache HTTP du navigateur évite de tout retélécharger) ; hors ligne,
  * on sert la copie gardée en cache. Les photos ne passent jamais par ici.
  */
-const VERSION = 'mosaphoto-v1';
+const VERSION = 'mosaphoto-v2';
 const SHELL = [
   './', 'index.html', 'denoise.html', 'manifest.webmanifest',
   'css/style.css',
@@ -32,7 +32,8 @@ self.addEventListener('fetch', (e) => {
   e.respondWith((async () => {
     const cache = await caches.open(VERSION);
     try {
-      const res = await fetch(req);
+      // no-cache : revalide auprès du serveur (ETag), pour avoir les mises à jour tout de suite.
+      const res = await fetch(req.mode === 'navigate' ? req.url : req, { cache: 'no-cache' });
       if (res.ok && res.type === 'basic') cache.put(req, res.clone());
       return res;
     } catch (err) {

@@ -20,6 +20,9 @@
     result: $('result'), frame: $('frame'), preview: $('preview'), empty: $('empty'),
     progress: $('progress'), progressFill: $('progressFill'), progressText: $('progressText'),
     exportLabel: $('exportLabel'), exportFill: $('exportFill'), meta: $('meta'), webpBtn: $('webpBtn'),
+    frameOpts: $('frameOpts'), ratio: $('ratio'), heroName: $('heroName'), heroClear: $('heroClear'),
+    editBtn: $('editBtn'), editLabel: $('editLabel'), editBar: $('editBar'), editHint: $('editHint'),
+    editHero: $('editHero'), editRecenter: $('editRecenter'), editRemove: $('editRemove'), editDone: $('editDone'),
   };
 
   const state = {
@@ -31,7 +34,9 @@
       orientation: 'landscape', resolution: '4k', format: 'image/jpeg',
       gap: 8, radius: 0, bg: '#ffffff', border: true, keepOrder: false,
       quality: 85, maxSize: 5, slides: 1, pano: false,
+      frame: 'free', ratio: '0', heroKey: '',
     },
+    edit: { on: false, sel: -1, drag: null, edited: false, interrupted: false },
   };
   let nextId = 1;
 
@@ -280,6 +285,8 @@
     await Promise.all([worker(), worker(), worker(), worker()]);
     endProgress('import');
     for (const p of bad) removePhoto(p.id);
+    renderThumbs();
+    updateHeroUI();
     setStatus(null);
     scheduleLayout();
   }
@@ -358,6 +365,19 @@
       tag.title = p.ar < 0.95 ? 'Portrait' : p.ar > 1.05 ? 'Paysage' : 'Carré';
       d.appendChild(tag);
     }
+    d.classList.toggle('hero', !!p.key && p.key === state.s.heroKey);
+    if (p.ready) {
+      const st = document.createElement('button');
+      st.type = 'button';
+      st.className = 'star';
+      st.textContent = '★';
+      const isHero = p.key === state.s.heroKey;
+      st.title = isHero ? 'Photo principale (toucher pour retirer)' : 'Mettre en photo principale';
+      st.setAttribute('aria-label', st.title);
+      st.setAttribute('aria-pressed', String(isHero));
+      st.onclick = () => setHero(isHero ? '' : p.key);
+      d.appendChild(st);
+    }
     const b = document.createElement('button');
     b.type = 'button';
     b.textContent = '×';
@@ -367,13 +387,31 @@
     d.appendChild(b);
   }
 
+  /* Photo principale : mise en grand dans la composition. */
+  function setHero(key) {
+    state.s.heroKey = key || '';
+    state.photos.forEach(updateThumb);
+    updateHeroUI();
+    scheduleLayout();
+  }
+  function updateHeroUI() {
+    const p = state.photos.find((x) => x.key === state.s.heroKey);
+    if (!p && state.s.heroKey && state.photos.length && state.photos.every((x) => x.ready)) state.s.heroKey = '';
+    els.heroName.textContent = p ? p.name : 'Aucune';
+    els.heroName.title = p ? p.name : '';
+    els.heroName.classList.toggle('set', !!p);
+    els.heroClear.hidden = !p;
+  }
+
   function removePhoto(id) {
     const p = state.photos.find((x) => x.id === id);
     if (!p) return;
+    if (p.key === state.s.heroKey) state.s.heroKey = '';
     if (p.thumb) { p.thumb.width = p.thumb.height = 0; }
     cache.remove(p.key);
     state.photos = state.photos.filter((x) => x.id !== id);
     renderThumbs();
+    updateHeroUI();
     scheduleLayout();
   }
 
@@ -419,6 +457,9 @@
     if (![...els.slides.options].some((o) => +o.value === state.s.slides)) state.s.slides = 1;
     els.slides.value = String(state.s.slides);
     els.pano.checked = state.s.pano;
+    if (![...els.ratio.options].some((o) => o.value === state.s.ratio)) state.s.ratio = '0';
+    els.ratio.value = state.s.ratio;
+    els.frameOpts.hidden = state.s.frame !== 'same';
   }
 
   let layoutTimer = 0;
@@ -458,7 +499,11 @@
 
   function applyLayout(res, photos, W, H, final) {
     // W = largeur d'une slide ; L.W = largeur totale (toutes les slides côte à côte).
+    if (state.edit.edited) setStatus('Nouvelle composition calculée : les retouches à la main ont été remplacées.');
+    state.edit.edited = false;
+    state.edit.sel = -1;
     state.layout = { ...res, photos, slideW: W, W: W * (res.slides || 1), H };
+    updateEditBar();
     if (final) stopLayoutProgress();
     updateExportLabel();
     drawPreview();
@@ -482,6 +527,8 @@
       width: W, height: H, gap, padding: state.s.border ? gap : 0,
       keepOrder: state.s.keepOrder, seed: state.seed,
       slides: state.s.slides, pano: state.s.pano,
+      uniform: state.s.frame === 'same', ratio: +state.s.ratio,
+      hero: state.s.heroKey ? photos.findIndex((p) => p.key === state.s.heroKey) : -1,
     };
     // Première composition : gros indicateur. Ensuite : on garde l'aperçu
     // actuel avec un petit badge pendant le calcul.
@@ -552,6 +599,7 @@
       drawCell(ctx, p.thumb, p.thumb.width, p.thumb.height, p.focus, x0, y0, x1 - x0, y1 - y0, state.s.radius * k, true);
     }
     if (L.slides > 1) drawSlideMarks(ctx, L, k);
+    if (state.edit.on) drawEditMarks(ctx, L, k);
     updateMeta();
   }
 
@@ -622,11 +670,11 @@
     const nL = p.filter((x) => x.ar > 1.05).length;
     const nS = p.length - nP - nL;
     const total = p.reduce((s, x) => s + x.size, 0);
-    const dir = { rows: 'en rangées', cols: 'en colonnes', tree: 'en blocs', slides: 'une mosaïque par slide' }[L.direction];
+    const dir = { rows: 'en rangées', cols: 'en colonnes', tree: 'en blocs', slides: 'une mosaïque par slide', grid: 'en grille (cadre identique)', hero: 'avec photo principale' }[L.direction];
     const parts = [
       L.slides > 1 ? `${L.slides} slides de ${w} × ${h}${L.mode === 'pano' ? ' (panorama)' : ''}` : `${w} × ${h}`,
       `${p.length} photo${p.length > 1 ? 's' : ''} (${nL} paysage, ${nP} portrait${nS ? `, ${nS} carrée` : ''})`,
-      `composition ${dir}`,
+      `composition ${dir}${state.edit.edited ? ' · retouchée à la main' : ''}`,
       `recadrage moyen ${L.cropPct < 0.1 ? '< 0,1' : L.cropPct.toFixed(1).replace('.', ',')} %`,
       `originaux ${fmtBytes(total)}`,
     ];
@@ -801,6 +849,179 @@
     els.exportLabel.textContent = n > 1 ? `Télécharger les ${n} slides` : 'Télécharger la mosaïque';
   }
 
+  /* ------------------------------------------------- composition perso
+     Mode retouche : glisser une photo sur une autre les échange ; toucher une
+     photo la sélectionne, la faire glisser ensuite déplace le recadrage.
+     Les retouches restent tant que la composition n'est pas recalculée. */
+  function setEdit(on) {
+    state.edit.on = on;
+    state.edit.sel = -1;
+    state.edit.drag = null;
+    els.frame.classList.toggle('editing', on);
+    els.editBtn.classList.toggle('on', on);
+    els.editLabel.textContent = on ? 'Terminer la retouche' : 'Composition perso';
+    els.editBar.hidden = !on;
+    if (on) {
+      // On fige la composition actuelle : un calcul en cours ne doit pas l'écraser.
+      if (workerBusy && worker) { worker.terminate(); worker = null; workerBusy = false; state.edit.interrupted = true; }
+      jobId++;
+      stopLayoutProgress();
+    } else if (state.edit.interrupted && !state.edit.edited) {
+      // l'optimisation avait été coupée et rien n'a été retouché : on la relance
+      state.edit.interrupted = false;
+      scheduleLayout();
+    }
+    updateEditBar();
+    drawPreview();
+  }
+
+  function updateEditBar() {
+    const sel = state.edit.on && state.layout ? state.layout.cells[state.edit.sel] : null;
+    const p = sel ? state.layout.photos[sel.index] : null;
+    els.editHero.disabled = !p;
+    els.editRecenter.disabled = !p;
+    els.editRemove.disabled = !p;
+    els.editHero.textContent = p && p.key === state.s.heroKey ? '★ Retirer de principale' : '★ Principale';
+    els.editHint.textContent = p
+      ? `« ${p.name} » sélectionnée : fais-la glisser pour la recadrer, ou glisse une autre photo dessus pour les échanger.`
+      : 'Glisse une photo sur une autre pour les échanger. Touche une photo pour la sélectionner, puis fais-la glisser pour la recadrer.';
+  }
+
+  function drawEditMarks(ctx, L, k) {
+    const dpr = window.devicePixelRatio || 1;
+    const box = (c, color, w) => {
+      ctx.strokeStyle = color; ctx.lineWidth = w * dpr;
+      ctx.strokeRect(c.x * k + w * dpr / 2, c.y * k + w * dpr / 2, c.w * k - w * dpr, c.h * k - w * dpr);
+    };
+    ctx.save();
+    const dr = state.edit.drag;
+    if (dr && dr.mode === 'swap') {
+      box(L.cells[dr.cell], 'rgba(255,255,255,.9)', 2);
+      if (dr.over >= 0 && dr.over !== dr.cell) {
+        const c = L.cells[dr.over];
+        ctx.fillStyle = 'rgba(108,140,255,.28)';
+        ctx.fillRect(c.x * k, c.y * k, c.w * k, c.h * k);
+        box(c, '#6c8cff', 3);
+      }
+    }
+    if (state.edit.sel >= 0 && L.cells[state.edit.sel]) box(L.cells[state.edit.sel], '#ffd36b', 3);
+    ctx.restore();
+  }
+
+  function cellAt(e) {
+    const L = state.layout;
+    if (!L) return -1;
+    const r = els.preview.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width * L.W, y = (e.clientY - r.top) / r.height * L.H;
+    // dernière cellule d'abord : une photo à cheval entre deux slides reste trouvable
+    for (let i = L.cells.length - 1; i >= 0; i--) {
+      const c = L.cells[i];
+      if (x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h) return i;
+    }
+    return -1;
+  }
+
+  /* Part visible de la photo dans sa cellule (1 = pas recadrée dans ce sens). */
+  function visibleFrac(p, c) {
+    const src = p.w / p.h, cell = c.w / c.h;
+    return { fx: Math.min(1, cell / src), fy: Math.min(1, src / cell) };
+  }
+
+  function markEdited() {
+    state.edit.edited = true;
+    updateMeta();
+  }
+
+  function setupEditing() {
+    const cv = els.preview;
+    let redraw = 0;
+    const later = () => { if (!redraw) redraw = requestAnimationFrame(() => { redraw = 0; drawPreview(); }); };
+    cv.addEventListener('pointerdown', (e) => {
+      if (!state.edit.on || !state.layout || state.exporting) return;
+      const i = cellAt(e);
+      if (i < 0) return;
+      e.preventDefault();
+      cv.setPointerCapture(e.pointerId);
+      const c = state.layout.cells[i];
+      const p = state.layout.photos[c.index];
+      state.edit.drag = {
+        id: e.pointerId, cell: i, x: e.clientX, y: e.clientY, moved: false, over: i,
+        mode: i === state.edit.sel ? 'pan' : 'swap', focus: { ...p.focus },
+      };
+    });
+    cv.addEventListener('pointermove', (e) => {
+      const dr = state.edit.drag;
+      if (!dr || dr.id !== e.pointerId) return;
+      const dx = e.clientX - dr.x, dy = e.clientY - dr.y;
+      if (!dr.moved && Math.hypot(dx, dy) < 6) return;
+      dr.moved = true;
+      const L = state.layout;
+      const c = L.cells[dr.cell];
+      if (dr.mode === 'pan') {
+        const p = L.photos[c.index];
+        const r = cv.getBoundingClientRect();
+        const kx = r.width / L.W;
+        const { fx, fy } = visibleFrac(p, c);
+        const clamp = (v, f) => Math.min(1 - f / 2, Math.max(f / 2, v));
+        p.focus = {
+          x: clamp(clamp(dr.focus.x, fx) - dx / (c.w * kx) * fx, fx),
+          y: clamp(clamp(dr.focus.y, fy) - dy / (c.h * kx) * fy, fy),
+        };
+      } else {
+        dr.over = cellAt(e);
+      }
+      later();
+    });
+    const end = (e) => {
+      const dr = state.edit.drag;
+      if (!dr || dr.id !== e.pointerId) return;
+      state.edit.drag = null;
+      const L = state.layout;
+      if (!dr.moved) {
+        state.edit.sel = state.edit.sel === dr.cell ? -1 : dr.cell;
+      } else if (dr.mode === 'pan') {
+        cache.put(L.photos[L.cells[dr.cell].index]);
+        markEdited();
+      } else if (e.type === 'pointerup' && dr.over >= 0 && dr.over !== dr.cell) {
+        const a = L.cells[dr.cell], b = L.cells[dr.over];
+        const t = a.index; a.index = b.index; b.index = t;
+        state.edit.sel = -1;
+        markEdited();
+      }
+      updateEditBar();
+      drawPreview();
+    };
+    cv.addEventListener('pointerup', end);
+    cv.addEventListener('pointercancel', end);
+
+    els.editBtn.addEventListener('click', () => setEdit(!state.edit.on));
+    els.editDone.addEventListener('click', () => setEdit(false));
+    const selPhoto = () => {
+      const L = state.layout;
+      const c = L && L.cells[state.edit.sel];
+      return c ? L.photos[c.index] : null;
+    };
+    els.editHero.addEventListener('click', () => {
+      const p = selPhoto();
+      if (!p) return;
+      setEdit(false);
+      setHero(p.key === state.s.heroKey ? '' : p.key);
+    });
+    els.editRecenter.addEventListener('click', () => {
+      const p = selPhoto();
+      if (!p) return;
+      p.focus = computeFocus(p.thumb);
+      cache.put(p);
+      drawPreview();
+    });
+    els.editRemove.addEventListener('click', () => {
+      const p = selPhoto();
+      if (!p) return;
+      setEdit(false);
+      removePhoto(p.id);
+    });
+  }
+
   /* -------------------------------------------------------------------- ui */
 
   function setStatus(msg) {
@@ -840,6 +1061,8 @@
     els.exportBtn.disabled = !has || state.exporting;
     els.exportBtn.classList.toggle('working', state.exporting);
     els.shuffleBtn.disabled = !has || state.exporting || state.s.keepOrder && readyPhotos().length > 16;
+    els.editBtn.disabled = !has || state.exporting;
+    if (!has && state.edit.on) setEdit(false);
   }
 
   document.querySelectorAll('.seg').forEach((seg) => {
@@ -850,7 +1073,8 @@
       seg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
       state.s[name] = b.dataset.value;
       saveSettings();
-      if (name === 'orientation') scheduleLayout();
+      if (name === 'frame') els.frameOpts.hidden = state.s.frame !== 'same';
+      if (name === 'orientation' || name === 'frame') scheduleLayout();
       else { updateSlidesUI(); updateMeta(); }
     });
   });
@@ -886,8 +1110,12 @@
     state.photos = [];
     cache.clear();
     els.result.hidden = true;
-    renderThumbs(); setStatus('Photos effacées.'); scheduleLayout();
+    state.s.heroKey = '';
+    renderThumbs(); updateHeroUI(); setStatus('Photos effacées.'); scheduleLayout();
   });
+  els.ratio.addEventListener('change', () => { state.s.ratio = els.ratio.value; scheduleLayout(); });
+  els.heroClear.addEventListener('click', () => setHero(''));
+  setupEditing();
 
 
   els.fileInput.addEventListener('change', () => { addFiles(els.fileInput.files); els.fileInput.value = ''; });

@@ -23,6 +23,12 @@ Aucune installation, aucun serveur : ouvrez `index.html` dans un navigateur
   - compare rangées, colonnes et (pour ≤ 16 photos) un découpage en blocs, et garde la
     composition qui **recadre le moins** (souvent < 1 %) avec des tailles homogènes ;
   - recadrage résiduel centré sur le **point d'intérêt** de chaque photo (zone la plus détaillée).
+- **Cadre identique** : toutes les photos au même ratio (auto, 1:1, 4:5, 2:3, 3:2, 16:9),
+  en grille régulière centrée.
+- **Photo principale** : ★ sur une vignette pour la mettre en grand (bloc sur un côté, le
+  reste autour) ; en carrousel elle ouvre la 1re slide. Compatible avec le cadre identique.
+- **Composition perso** : glisser une photo sur une autre pour les échanger, toucher une
+  photo puis la faire glisser pour la recadrer, la mettre en principale ou la retirer.
 - Réglages : espacement, coins arrondis, couleur de fond, bordure, garder l'ordre d'import,
   bouton « Autre composition ».
 - Orientation EXIF respectée (photos de smartphone).

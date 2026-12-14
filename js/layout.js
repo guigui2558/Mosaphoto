@@ -361,9 +361,118 @@
     return (s / cells.length) * 100;
   }
 
+  /* ---------- Cadre identique : grille régulière ----------
+     Toutes les photos ont le même cadre. ratio > 0 : cadre imposé (1:1, 4:5…),
+     la grille est centrée dans la zone ; ratio = 0 (auto) : les cellules
+     s'étirent pour remplir exactement la zone. Une dernière rangée incomplète
+     est centrée. */
+  function gridLayout(ars, W, H, gap, o) {
+    const n = ars.length;
+    const rand = mulberry32((o.seed || 1) >>> 0);
+    const order = ars.map((_, i) => i);
+    if (!o.keepOrder) shuffle(order, rand);
+    const ratio = o.ratio || 0;
+    // Ratio "naturel" moyen des photos : sert à choisir la grille en mode auto.
+    let lm = 0;
+    for (const a of ars) lm += Math.log(a);
+    const want = ratio || Math.exp(lm / n);
+    let best = null;
+    for (let c = 1; c <= n; c++) {
+      const r = Math.ceil(n / c);
+      if (c > 1 && (r - 1) * c >= n) continue; // colonne vide
+      const cw0 = (W - gap * (c - 1)) / c, ch0 = (H - gap * (r - 1)) / r;
+      if (cw0 <= 2 || ch0 <= 2) continue;
+      let cw, ch, score;
+      if (ratio) {
+        // plus grande cellule au bon ratio qui tient dans la zone
+        cw = Math.min(cw0, ch0 * ratio); ch = cw / ratio;
+        const used = (cw * c * ch * r) / (W * H);           // surface utile
+        const filled = n / (c * r);                          // trous de la dernière rangée
+        score = -used * (0.6 + 0.4 * filled);
+      } else {
+        cw = cw0; ch = ch0;
+        const d = Math.log(cw / ch / want);
+        score = d * d + (1 - n / (c * r)) * 0.6;
+      }
+      if (!best || score < best.score) best = { c, r, cw, ch, score };
+    }
+    const { c, r, cw, ch } = best;
+    const gw = c * cw + gap * (c - 1), gh = r * ch + gap * (r - 1);
+    const x0 = (W - gw) / 2, y0 = (H - gh) / 2;
+    const cells = [];
+    for (let t = 0; t < n; t++) {
+      const row = Math.floor(t / c), col = t % c;
+      const inRow = row === r - 1 ? n - row * c : c;
+      const shift = ((c - inRow) * (cw + gap)) / 2;
+      cells.push({ index: order[t], x: x0 + shift + col * (cw + gap), y: y0 + row * (ch + gap), w: cw, h: ch });
+    }
+    // Le recadrage est voulu ici : il ne compte que pour départager les grilles.
+    return { cells, score: best.score, direction: 'grid' };
+  }
+
+  /* ---------- Photo principale ----------
+     La photo choisie occupe un grand bloc sur un côté (ou au centre d'une
+     bande) ; les autres se répartissent dans la place restante. On essaie
+     plusieurs côtés et tailles et on garde le meilleur compromis entre
+     recadrage de la photo principale et qualité du reste. */
+  function heroLayout(ars, W, H, gap, o) {
+    const n = ars.length;
+    const h = o.hero;
+    const ha = o.ratio || ars[h];
+    const rest = [], restAr = [];
+    ars.forEach((a, i) => { if (i !== h) { rest.push(i); restAr.push(a); } });
+    const sub = (w, hh, tb) => computeLayout(restAr, {
+      width: w, height: hh, gap, padding: 0, keepOrder: o.keepOrder, seed: o.seed,
+      timeBudget: tb, uniform: o.uniform, ratio: o.ratio,
+    });
+    // Part de la surface donnée à la photo principale : diminue avec le nombre de photos.
+    const fracs = n <= 4 ? [0.5, 0.62] : n <= 12 ? [0.42, 0.55] : [0.3, 0.42];
+    const configs = [];
+    for (const side of ['left', 'right', 'top', 'bottom']) {
+      for (const f of fracs) {
+        const horiz = side === 'left' || side === 'right';
+        // taille du bloc : ratio de la photo si possible, sinon f du côté
+        const cap = Math.min(f + 0.15, 0.72);
+        let size = horiz ? Math.min(W * cap, Math.max(W * f, H * ha)) : Math.min(H * cap, Math.max(H * f, W / ha));
+        if (horiz) size = Math.min(size, W - gap - 40); else size = Math.min(size, H - gap - 40);
+        if (size <= 20) continue;
+        configs.push({ side, size, horiz });
+      }
+    }
+    function cellsFor(cfg, tb) {
+      const { side, size, horiz } = cfg;
+      const hero = horiz
+        ? { index: h, x: side === 'left' ? 0 : W - size, y: 0, w: size, h: H }
+        : { index: h, x: 0, y: side === 'top' ? 0 : H - size, w: W, h: size };
+      const rw = horiz ? W - size - gap : W, rh = horiz ? H : H - size - gap;
+      const r = sub(rw, rh, tb);
+      const ox = side === 'left' ? size + gap : 0, oy = side === 'top' ? size + gap : 0;
+      const cells = [hero];
+      for (const c of r.cells) cells.push({ index: rest[c.index], x: c.x + ox, y: c.y + oy, w: c.w, h: c.h });
+      // Score : recadrage de la photo principale (pèse lourd) + qualité du reste
+      // + pénalité si une autre photo est presque aussi grande qu'elle.
+      const dh = o.uniform ? 0 : Math.log(hero.w / hero.h / ars[h]);
+      let maxOther = 0;
+      for (const c of r.cells) maxOther = Math.max(maxOther, c.w * c.h);
+      const dom = maxOther / (hero.w * hero.h);
+      const score = dh * dh * CROP_WEIGHT * 1.5 + r.score + Math.max(0, dom - 0.45) * 4;
+      return { cells, score };
+    }
+    let best = null;
+    for (const cfg of configs) {
+      const r = cellsFor(cfg, 0);
+      if (!best || r.score < best.score) best = { ...r, cfg };
+    }
+    if (!best) return null;
+    const fin = cellsFor(best.cfg, o.timeBudget);
+    const res = fin.score <= best.score ? fin : best;
+    return { cells: res.cells, score: res.score, direction: 'hero' };
+  }
+
   /**
    * @param {number[]} ars  ratios largeur/hauteur des photos
-   * @param {object} o  { width, height, gap, padding, keepOrder, seed, timeBudget }
+   * @param {object} o  { width, height, gap, padding, keepOrder, seed, timeBudget,
+   *                      uniform (cadre identique), ratio (0 = auto), hero (index ou -1) }
    * @returns {{cells:{index,x,y,w,h}[], cropPct:number, direction:string}}
    */
   function computeLayout(ars, o) {
@@ -373,6 +482,15 @@
     const W = o.width - 2 * pad;
     const H = o.height - 2 * pad;
     const gap = o.gap || 0;
+    if ((o.hero != null && o.hero >= 0 && o.hero < n && n > 1) || o.uniform) {
+      const sol = o.hero != null && o.hero >= 0 && o.hero < n && n > 1
+        ? heroLayout(ars, W, H, gap, o)
+        : gridLayout(ars, W, H, gap, o);
+      if (sol) {
+        sol.cells.forEach((c) => { c.x += pad; c.y += pad; });
+        return { cells: sol.cells, cropPct: meanCropPct(ars, sol.cells), direction: sol.direction, score: sol.score };
+      }
+    }
     const opts = {
       seed: o.seed || 1,
       keepOrder: !!o.keepOrder,
@@ -438,13 +556,25 @@
     if (N === 1) return { ...computeLayout(ars, o), slides: 1 };
     if (o.pano) return { ...computeLayout(ars, { ...o, width: o.width * N }), slides: N, mode: 'pano' };
     const budget = o.timeBudget == null ? 200 : o.timeBudget;
-    const groups = distribute(ars, N, o.keepOrder, o.seed || 1);
+    const hasHero = o.hero != null && o.hero >= 0 && o.hero < ars.length;
+    let groups;
+    if (hasHero) {
+      // La photo principale ouvre le carrousel (1re slide) ; les autres se répartissent.
+      const others = ars.map((_, i) => i).filter((i) => i !== o.hero);
+      groups = distribute(others.map((i) => ars[i]), N, o.keepOrder, o.seed || 1).map((g) => g.map((t) => others[t]));
+      groups[0].unshift(o.hero);
+      // la 1re slide garde une photo de moins pour laisser de la place à la principale
+      if (groups[0].length > 2 && N > 1) groups[N - 1].push(groups[0].pop());
+    } else {
+      groups = distribute(ars, N, o.keepOrder, o.seed || 1);
+    }
+    const heroOf = (g) => (hasHero ? g.indexOf(o.hero) : -1);
     // Recherche de la meilleure répartition : on échange des photos entre deux
     // slides (ou on en déplace une) tant que la somme des scores s'améliore.
     // Chaque slide est évaluée vite (sans recherche locale) pendant cette phase.
     if (!o.keepOrder) {
       const rand = mulberry32(((o.seed || 1) * 40503) >>> 0);
-      const fast = (g, sI) => computeLayout(g.map((i) => ars[i]), { ...o, timeBudget: 0, seed: (o.seed || 1) + sI * 7919 }).score;
+      const fast = (g, sI) => computeLayout(g.map((i) => ars[i]), { ...o, hero: heroOf(g), timeBudget: 0, seed: (o.seed || 1) + sI * 7919 }).score;
       const sc = groups.map(fast);
       const minSize = Math.max(1, Math.floor(ars.length / N) - 1), maxSize = Math.ceil(ars.length / N) + 1;
       const deadline = now() + budget * 0.6;
@@ -453,8 +583,10 @@
         let B = Math.floor(rand() * (N - 1)); if (B >= A) B++;
         const ga = groups[A].slice(), gb = groups[B].slice();
         const ia = Math.floor(rand() * ga.length);
+        if (ga[ia] === o.hero) continue; // la photo principale reste sur la 1re slide
         if (rand() < 0.75) {
           const ib = Math.floor(rand() * gb.length);
+          if (gb[ib] === o.hero) continue;
           const t = ga[ia]; ga[ia] = gb[ib]; gb[ib] = t;
         } else {
           if (ga.length - 1 < minSize || gb.length + 1 > maxSize) continue;
@@ -468,7 +600,7 @@
     const cells = [];
     let score = 0, crop = 0;
     groups.forEach((g, s) => {
-      const r = computeLayout(g.map((i) => ars[i]), { ...o, timeBudget: tb, seed: (o.seed || 1) + s * 7919 });
+      const r = computeLayout(g.map((i) => ars[i]), { ...o, hero: heroOf(g), timeBudget: tb, seed: (o.seed || 1) + s * 7919 });
       for (const c of r.cells) cells.push({ index: g[c.index], x: c.x + s * o.width, y: c.y, w: c.w, h: c.h });
       score += r.score;
       crop += r.cropPct * g.length;

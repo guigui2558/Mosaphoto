@@ -89,6 +89,10 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
   cursor: pointer; opacity: 0; transition: opacity .15s;
 }
 .thumb:hover button, .thumb button:focus-visible { opacity: 1; }
+.thumb .star { left: 2px; right: auto; font-size: 11px; color: #ffd36b; }
+.thumb.hero { outline: 2px solid #ffd36b; outline-offset: -2px; }
+.thumb.hero .star { opacity: 1; background: #ffd36b; color: #1a1300; }
+@media (hover: none) { .thumb button { opacity: .85; } }
 .thumb .tag { position: absolute; left: 2px; bottom: 2px; font-size: 9px; padding: 0 3px; border-radius: 3px; background: rgba(0,0,0,.6); color: #fff; }
 .thumb.loading { animation: pulse 1s infinite alternate; }
 @keyframes pulse { from { opacity: .4; } to { opacity: .8; } }
@@ -249,3 +253,14 @@ body.fs .dn-stage { position: fixed; inset: 0; z-index: 50; height: auto !import
   .installbtn svg { width: 14px; height: 14px; }
   .has-install .brand span { display: none; }
 }
+
+/* Composition : photo principale et retouche à la main */
+.hero-pick { display: flex; align-items: center; gap: 8px; min-width: 0; }
+#heroName { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#heroName.set { color: #ffd36b; font-size: 13px; }
+#editBtn.on { border-color: var(--accent); background: rgba(108, 140, 255, .15); }
+.frame.editing canvas { touch-action: none; cursor: grab; }
+.frame.editing { box-shadow: 0 0 0 2px var(--accent), 0 10px 40px rgba(0,0,0,.45); }
+.editbar { width: 100%; max-width: 760px; display: flex; flex-direction: column; gap: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
+.editacts { display: flex; gap: 6px; flex-wrap: wrap; }
+.editacts .btn { padding: 7px 12px; font-size: 13px; flex: 1 1 auto; }

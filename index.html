@@ -84,6 +84,38 @@
       </section>
 
       <section class="block">
+        <h2>Composition</h2>
+        <div class="seg" role="radiogroup" data-name="frame">
+          <button data-value="free" class="on">Cadres d'origine<small>chaque photo garde son format</small></button>
+          <button data-value="same">Cadre identique<small>même ratio pour toutes</small></button>
+        </div>
+        <div class="sub" id="frameOpts" hidden>
+          <div class="row">
+            <label for="ratio">Ratio des photos</label>
+            <select id="ratio">
+              <option value="0">Auto (remplit le cadre)</option>
+              <option value="1">1:1 carré</option>
+              <option value="0.8">4:5 portrait</option>
+              <option value="0.6667">2:3 portrait</option>
+              <option value="1.5">3:2 paysage</option>
+              <option value="1.7778">16:9 paysage</option>
+            </select>
+          </div>
+          <p class="hint">Toutes les photos sont recadrées au même format, en grille régulière.</p>
+        </div>
+        <div class="row hero-row">
+          <span>Photo principale</span>
+          <span class="hero-pick"><span id="heroName" class="muted">Aucune</span>
+            <button type="button" class="link" id="heroClear" hidden>retirer</button></span>
+        </div>
+        <p class="hint">Touche ★ sur une vignette pour mettre cette photo en grand.</p>
+        <button class="btn ghost" id="editBtn" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg>
+          <span id="editLabel">Composition perso</span>
+        </button>
+      </section>
+
+      <section class="block">
         <h2>Style</h2>
         <label class="row">Espacement <output id="gapOut">8 px</output></label>
         <input type="range" id="gap" min="0" max="40" value="8">
@@ -142,6 +174,15 @@
         <div class="progress" id="progress" hidden role="progressbar" aria-valuemin="0" aria-valuemax="100">
           <div class="track"><i id="progressFill"></i></div>
           <span class="pill" id="progressText"></span>
+        </div>
+      </div>
+      <div class="editbar" id="editBar" hidden>
+        <p class="hint" id="editHint">Glisse une photo sur une autre pour les échanger. Touche une photo pour la sélectionner, puis fais-la glisser pour la recadrer.</p>
+        <div class="editacts">
+          <button class="btn ghost" id="editHero" disabled>★ Principale</button>
+          <button class="btn ghost" id="editRecenter" disabled>Recentrer</button>
+          <button class="btn ghost" id="editRemove" disabled>Retirer</button>
+          <button class="btn primary" id="editDone">Terminé</button>
         </div>
       </div>
       <div class="meta" id="meta"></div>
