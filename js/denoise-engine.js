@@ -26,6 +26,7 @@
   const VST_A = 0.002;       // décalage de la stabilisation de variance (tolère le bruit sous le noir)
   const NLM_R = 6;          // rayon de recherche NLM (fenêtre 13 × 13)
   const LEVELS = 5;         // niveaux d'ondelettes pour la couleur
+  const RL_OFF = 0.05;      // décalage pour garder la luminance positive pendant la déconvolution
 
   /* ------------------------------------------------------------ shaders */
 
@@ -178,6 +179,53 @@
     o = vec4(acc / sw, 0.0, 0.0, 1.0);
   }`;
 
+  /* Défloutage (Richardson-Lucy) de la luminance débruitée.
+     Flou modélisé par une convolution 1D le long d'une direction :
+     - bougé : segment de longueur uLen (moyenne uniforme) le long de uDir ;
+     - mise au point : gaussienne d'écart-type uLen, appliquée en x puis en y.
+     uMode 0 : o = conv(X) ; 1 : o = (Y + off) / conv(X) ; 2 : o = M · conv(X) ;
+     3 : o = Y + off (initialisation). */
+  const FS_RL = COMMON + `
+  uniform sampler2D uX;
+  uniform sampler2D uYo;
+  uniform sampler2D uM;
+  uniform int uMode;
+  uniform int uKind;          // 0 segment, 1 gaussienne
+  uniform vec2 uDir;
+  uniform float uLen;
+  uniform float uOff;
+  float fx(vec2 q) {          // lecture bilinéaire du canal x
+    vec2 f = floor(q); vec2 a = q - f; ivec2 i = ivec2(f);
+    float v00 = texelFetch(uX, cl(i), 0).x, v10 = texelFetch(uX, cl(i + ivec2(1, 0)), 0).x;
+    float v01 = texelFetch(uX, cl(i + ivec2(0, 1)), 0).x, v11 = texelFetch(uX, cl(i + ivec2(1, 1)), 0).x;
+    return mix(mix(v00, v10, a.x), mix(v01, v11, a.x), a.y);
+  }
+  void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    if (uMode == 3) { o = vec4(texelFetch(uYo, p, 0).x + uOff, 0.0, 0.0, 1.0); return; }
+    vec2 c = vec2(p);
+    float acc = 0.0, sw = 0.0;
+    if (uKind == 0) {
+      int n = int(ceil(uLen)) + 1;
+      for (int i = 0; i < 64; i++) {
+        if (i >= n) break;
+        float t = (float(i) / float(n - 1) - 0.5) * uLen;
+        acc += fx(c + uDir * t); sw += 1.0;
+      }
+    } else {
+      int r = int(ceil(uLen * 3.0));
+      for (int i = -24; i <= 24; i++) {
+        if (i < -r || i > r) continue;
+        float w = exp(-0.5 * float(i * i) / (uLen * uLen));
+        acc += w * texelFetch(uX, cl(p + ivec2(uDir) * i), 0).x; sw += w;
+      }
+    }
+    float v = acc / sw;
+    if (uMode == 1) v = (texelFetch(uYo, p, 0).x + uOff) / max(v, 1e-4);
+    else if (uMode == 2) v *= texelFetch(uM, p, 0).x;
+    o = vec4(v, 0.0, 0.0, 1.0);
+  }`;
+
   // Recomposition + développement (RAW) + sortie 8 bits.
   const FS_FINAL = COMMON + `
   uniform sampler2D uWork;
@@ -185,6 +233,7 @@
   uniform sampler2D uC;
   uniform int uBypass;
   uniform int uRaw;
+  uniform float uYOff;       // décalage de la luminance défloutée
   uniform float uDetail;
   uniform float uExpo;
   uniform vec3 uOffset;      // décalage tuile → pixel de sortie
@@ -196,7 +245,7 @@
     vec3 w = texelFetch(uWork, p, 0).xyz;
     vec3 v = w;
     if (uBypass == 0) {
-      float yn = texelFetch(uY, p, 0).x;
+      float yn = texelFetch(uY, p, 0).x - uYOff;
       v.x = yn + uDetail * (w.x - yn);
       v.yz = texelFetch(uC, p, 0).xy;
     }
@@ -342,6 +391,7 @@
         atrous: compile(gl, VS, FS_ATROUS),
         atrousY: compile(gl, VS, FS_ATROUS_Y),
         fin: compile(gl, VS, FS_FINAL),
+        rl: compile(gl, VS, FS_RL),
       };
       this.vao = gl.createVertexArray();
       this.size = TILE + 2 * OVERLAP;
@@ -393,9 +443,9 @@
         if (Array.isArray(v) || v instanceof Float32Array) {
           if (name === 'uCam') gl.uniformMatrix3fv(l, true, v);          // matrice ligne par ligne
           else if (v.length === 3 && /^u(Offset|Mul)$/.test(name)) gl.uniform3fv(l, v);
-          else if (v.length === 2 && name === 'uLin') gl.uniform2fv(l, v);
+          else if (v.length === 2 && /^u(Lin|Dir)$/.test(name)) gl.uniform2fv(l, v);
           else gl.uniform1fv(l, v);
-        } else if (Number.isInteger(v) && /^u(Step|Bypass|Raw)$/.test(name)) gl.uniform1i(l, v);
+        } else if (Number.isInteger(v) && /^u(Step|Bypass|Raw|Mode|Kind)$/.test(name)) gl.uniform1i(l, v);
         else gl.uniform1f(l, v);
       }
       gl.bindVertexArray(this.vao);
@@ -453,10 +503,18 @@
       const out = linear ? new Float32Array(R.w * R.h * 4) : new Uint8ClampedArray(R.w * R.h * 4);
       const mul = src.mul || [1, 1, 1];
       const cam = src.cam || [1, 0, 0, 0, 1, 0, 0, 0, 1];
+      // Défloutage : longueur du flou en pixels de la source traitée.
+      const db = !params.bypass && params.deblur && params.deblur.iters > 0 ? params.deblur : null;
+      let dbLen = 0;
+      if (db) dbLen = db.kind === 'focus' ? Math.min(8, db.sigma * (db.scale || 1)) : Math.min(63, db.len * (db.scale || 1));
+      const useDb = db && (db.kind === 'focus' ? dbLen >= 0.3 : dbLen >= 1.5);
+      // marge supplémentaire : la déconvolution « voit » plus loin que le débruitage
+      const ov = OVERLAP + (useDb ? Math.min(160, Math.ceil((db.kind === 'focus' ? 3 * dbLen : dbLen) * 3) + 16) : 0);
+      const T = this.size - 2 * ov;
       const tiles = [];
-      for (let ty = R.y; ty < R.y + R.h; ty += TILE)
-        for (let tx = R.x; tx < R.x + R.w; tx += TILE)
-          tiles.push([tx, ty, Math.min(TILE, R.x + R.w - tx), Math.min(TILE, R.y + R.h - ty)]);
+      for (let ty = R.y; ty < R.y + R.h; ty += T)
+        for (let tx = R.x; tx < R.x + R.w; tx += T)
+          tiles.push([tx, ty, Math.min(T, R.x + R.w - tx), Math.min(T, R.y + R.h - ty)]);
 
       const raw = src.kind === 'rgb16' ? 1 : 0;
       const sigY = new Float32Array(noise.y), sigC1 = new Float32Array(noise.c1), sigC2 = new Float32Array(noise.c2);
@@ -470,8 +528,8 @@
       for (let n = 0; n < tiles.length; n++) {
         if (isCancelled && isCancelled()) throw new Error('annulé');
         const [tx, ty, tw, th] = tiles[n];
-        const x0 = Math.max(0, tx - OVERLAP), y0 = Math.max(0, ty - OVERLAP);
-        const x1 = Math.min(src.width, tx + tw + OVERLAP), y1 = Math.min(src.height, ty + th + OVERLAP);
+        const x0 = Math.max(0, tx - ov), y0 = Math.max(0, ty - ov);
+        const x1 = Math.min(src.width, tx + tw + ov), y1 = Math.min(src.height, ty + th + ov);
         const w = x1 - x0, h = y1 - y0;
         const srcTex = this._upload(src, x0, y0, w, h);
         this._run(raw ? this.prog.dec16 : this.prog.dec8, 'work', w, h, { uSrc: srcTex }, { uMul: mul, uLin: [src.scale || 1, src.black || 0] });
@@ -497,11 +555,20 @@
             from = to; to = to === 'cA' ? 'cB' : 'cA';
           }
           this._chroma = from;
+          this._yOff = 0;
+          if (useDb) {
+            // textures libres : guide, l'autre tampon de luminance, l'autre tampon de couleur
+            const freeY = yTex === 'nlm' ? 'yB' : 'nlm';
+            const freeC = from === 'cA' ? 'cB' : 'cA';
+            this._yTex = this._deblur(w, h, yTex, ['guide', freeY, freeC], db, dbLen);
+            this._yOff = RL_OFF;
+          }
         }
         this._run(this.prog.fin, linear ? 'outF' : 'out', tw, th, {
           uWork: this.t.work, uY: params.bypass ? this.t.work : this.t[this._yTex], uC: params.bypass ? this.t.work : this.t[this._chroma],
         }, {
           uBypass: params.bypass ? 1 : 0, uRaw: linear ? 2 : raw, uDetail: detail, uExpo: params.exposure || 1,
+          uYOff: params.bypass ? 0 : (this._yOff || 0),
           uOffset: [tx - x0, ty - y0, 0], uMul: mul, uCam: cam,
         });
         gl.pixelStorei(gl.PACK_ALIGNMENT, linear ? 4 : 1);
@@ -512,6 +579,36 @@
         if (tiles.length > 1) await tick();
       }
       return out;
+    }
+
+    /* Richardson-Lucy : x ← x · K*( y / K(x) ). Renvoie le nom de la texture
+       contenant la luminance défloutée (+ RL_OFF, pour rester positive). */
+    _deblur(w, h, yName, [X, Rr, Tmp], db, len) {
+      const t = this.t;
+      const Y = t[yName];
+      const run = (dst, tex, uni) => this._run(this.prog.rl, dst, w, h, tex, Object.assign({ uOff: RL_OFF }, uni), 128);
+      run(X, { uYo: Y }, { uMode: 3 });
+      const iters = Math.max(1, Math.round(db.iters));
+      if (db.kind === 'focus') {
+        const g = { uKind: 1, uLen: len };
+        for (let i = 0; i < iters; i++) {
+          run(Tmp, { uX: t[X] }, { ...g, uMode: 0, uDir: [1, 0] });
+          run(Rr, { uX: t[Tmp], uYo: Y }, { ...g, uMode: 1, uDir: [0, 1] });
+          run(Tmp, { uX: t[Rr] }, { ...g, uMode: 0, uDir: [1, 0] });
+          // x et le résultat ne peuvent pas partager une texture : on alterne X ↔ Rr
+          run(Rr, { uX: t[Tmp], uM: t[X] }, { ...g, uMode: 2, uDir: [0, 1] });
+          [X, Rr] = [Rr, X];
+        }
+      } else {
+        const a = db.angle * Math.PI / 180;
+        const m = { uKind: 0, uLen: len, uDir: [Math.cos(a), -Math.sin(a)] }; // angle compté vers le haut
+        for (let i = 0; i < iters; i++) {
+          run(Rr, { uX: t[X], uYo: Y }, { ...m, uMode: 1 });
+          run(Tmp, { uX: t[Rr], uM: t[X] }, { ...m, uMode: 2 });
+          [X, Tmp] = [Tmp, X];
+        }
+      }
+      return X;
     }
 
     // Premier niveau d'ondelettes : lit C1, C2 dans .yz de la texture "work".

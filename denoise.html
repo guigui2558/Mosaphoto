@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mosaphoto — débruitage</title>
   <meta name="description" content="Retirez le bruit numérique de vos photos (JPEG ou RAW) sans les lisser, directement dans le navigateur.">
-  <link rel="stylesheet" href="css/style.css?v=202612150030">
+  <link rel="stylesheet" href="css/style.css?v=202612151751">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -55,6 +55,33 @@
           <input type="range" id="expo" min="-200" max="300" value="0" step="10">
         </div>
         <p class="hint">Luminance : le grain. Couleur : les taches colorées. Détails : remet un peu de texture d'origine pour un rendu naturel.</p>
+      </section>
+
+      <section class="block">
+        <h2>Flou</h2>
+        <div class="seg small" role="radiogroup" data-name="blur">
+          <button data-value="none" class="on">Aucun</button>
+          <button data-value="motion">Bougé</button>
+          <button data-value="focus">Mise au point</button>
+        </div>
+        <div id="blurMotion" class="blurgrp" hidden>
+          <button class="btn ghost" id="blurDetect" type="button">Détecter le bougé (zone affichée)</button>
+          <p class="hint" id="blurDetectOut"></p>
+          <label class="row" for="blurLen">Longueur du bougé <output id="blurLenOut">6 px</output></label>
+          <input type="range" id="blurLen" min="2" max="40" step="0.5" value="6">
+          <label class="row" for="blurAngle">Direction
+            <span class="angle"><svg id="blurArrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/></svg><output id="blurAngleOut">0°</output></span></label>
+          <input type="range" id="blurAngle" min="0" max="179" value="0">
+        </div>
+        <div id="blurFocus" class="blurgrp" hidden>
+          <label class="row" for="blurSigma">Rayon du flou <output id="blurSigmaOut">1,2 px</output></label>
+          <input type="range" id="blurSigma" min="0.5" max="4" step="0.1" value="1.2">
+        </div>
+        <div id="blurCommon" class="blurgrp" hidden>
+          <label class="row" for="blurStr">Force <output id="blurStrOut">50</output></label>
+          <input type="range" id="blurStr" min="0" max="100" value="50">
+        </div>
+        <p class="hint">Rattrape un <b>léger</b> flou (quelques pixels) : main qui bouge, mise au point un peu à côté. Règle en regardant à 100 % : trop de longueur ou de force crée des halos et des doubles contours. Le débruitage passe avant, pour ne pas renforcer le grain.</p>
       </section>
 
       <section class="block">
@@ -158,9 +185,9 @@
     </section>
   </main>
 
-  <script src="js/denoise-engine.js?v=202612150030"></script>
-  <script src="js/dng-writer.js?v=202612150030"></script>
-  <script src="js/denoise-app.js?v=202612150030"></script>
-  <script src="js/pwa.js?v=202612150030"></script>
+  <script src="js/denoise-engine.js?v=202612151751"></script>
+  <script src="js/dng-writer.js?v=202612151751"></script>
+  <script src="js/denoise-app.js?v=202612151751"></script>
+  <script src="js/pwa.js?v=202612151751"></script>
 </body>
 </html>

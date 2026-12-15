@@ -76,7 +76,8 @@
 
   const state = {
     img: null,          // { src, kind, name, size, W, H, noise, autoExpo, camera }
-    s: { luma: 40, chroma: 35, detail: 35, ev: 0, format: 'image/jpeg', quality: 92 },
+    s: { luma: 40, chroma: 35, detail: 35, ev: 0, format: 'image/jpeg', quality: 92,
+      blur: 'none', blurLen: 6, blurAngle: 0, blurSigma: 1.2, blurStr: 50 },
     view: { cx: 0, cy: 0, zoom: 1 },
     split: 0.5,
     region: null, before: null, after: null,
@@ -113,9 +114,14 @@
     return run;
   }
 
-  function params(bypass) {
+  function params(bypass, vs) {
     const s = state.s;
     return {
+      // Défloutage : longueur en pixels de la photo ; l'aperçu "ajusté" est réduit d'un facteur k.
+      deblur: s.blur === 'none' ? null : {
+        kind: s.blur, len: s.blurLen, angle: s.blurAngle, sigma: s.blurSigma,
+        iters: Math.round(4 + s.blurStr * 0.36), scale: vs && vs.k > 1 ? 1 / vs.k : 1,
+      },
       luma: s.luma / 100, chroma: s.chroma / 100, detail: s.detail / 100,
       // RAW : exposition de base +0,5 IL (proche du rendu par défaut de Lightroom), réglable.
       exposure: state.img && state.img.kind === 'raw' ? Math.pow(2, BASE_EV + s.ev) : 1,
@@ -412,7 +418,7 @@
 
   function applyDefaults() {
     const d = DEFAULTS[state.img ? state.img.kind : 'jpeg'];
-    Object.assign(state.s, d, { ev: 0 });
+    Object.assign(state.s, d, { ev: 0, blur: 'none', blurLen: 6, blurAngle: 0, blurSigma: 1.2, blurStr: 50 });
     syncControls();
   }
 
@@ -421,6 +427,15 @@
     els.luma.value = s.luma; els.lumaOut.textContent = s.luma;
     els.chroma.value = s.chroma; els.chromaOut.textContent = s.chroma;
     els.detail.value = s.detail; els.detailOut.textContent = s.detail;
+    $('blurLen').value = s.blurLen; $('blurLenOut').textContent = s.blurLen.toString().replace('.', ',') + ' px';
+    $('blurAngle').value = s.blurAngle; $('blurAngleOut').textContent = s.blurAngle + '°';
+    $('blurArrow').style.transform = `rotate(${-s.blurAngle}deg)`;
+    $('blurSigma').value = s.blurSigma; $('blurSigmaOut').textContent = s.blurSigma.toFixed(1).replace('.', ',') + ' px';
+    $('blurStr').value = s.blurStr; $('blurStrOut').textContent = s.blurStr;
+    document.querySelectorAll('[data-name="blur"] button').forEach((x) => x.classList.toggle('on', x.dataset.value === s.blur));
+    $('blurMotion').hidden = s.blur !== 'motion';
+    $('blurFocus').hidden = s.blur !== 'focus';
+    $('blurCommon').hidden = s.blur === 'none';
     els.expo.value = Math.round(s.ev * 100);
     els.expoOut.textContent = `${s.ev > 0 ? '+' : ''}${s.ev.toFixed(1).replace('.', ',')} IL`;
   }
@@ -568,7 +583,7 @@
         progress(0.5, z === 0 ? 'Débruitage de l’aperçu…' : 'Débruitage de la zone…');
         withEngine(async () => {
           if (token !== renderToken) return;
-          const out = await getEngine().process(vs.src, R, params(false), vs.noise);
+          const out = await getEngine().process(vs.src, R, params(false, vs), vs.noise);
           if (token !== renderToken) return;
           state.after = out;
           compose();
@@ -681,6 +696,7 @@
       seg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
       if (name === 'zoom') setZoom(+b.dataset.value);
       else if (name === 'format') setFormat(b.dataset.value);
+      else if (name === 'blur') { state.s.blur = b.dataset.value; syncControls(); render(); }
     });
   });
 
@@ -706,6 +722,7 @@
 
   let sliderTimer = 0;
   function onSlider(key, el, out, map) {
+    if (!el) return;
     el.addEventListener('input', () => {
       state.s[key] = map ? map(+el.value) : +el.value;
       syncControls();
@@ -718,6 +735,124 @@
   onSlider('chroma', els.chroma, els.chromaOut);
   onSlider('detail', els.detail, els.detailOut);
   onSlider('ev', els.expo, els.expoOut, (v) => v / 100);
+  onSlider('blurLen', $('blurLen'), null);
+  onSlider('blurAngle', $('blurAngle'), null);
+  onSlider('blurSigma', $('blurSigma'), null);
+  onSlider('blurStr', $('blurStr'), null);
+  $('blurDetect').addEventListener('click', detectMotion);
+
+  /* ------------------------------------------------ détection du bougé
+     Un flou de bougé (segment de longueur L) creuse le spectre de l'image de
+     bandes sombres régulières. Le cepstre (transformée du log du spectre)
+     transforme ces bandes en un pic négatif situé à L pixels, dans la
+     direction du mouvement. On l'analyse sur la zone affichée (512 × 512). */
+  function fft2(re, im, n, inv) {
+    const line = (off, stride) => {
+      for (let i = 1, j = 0; i < n; i++) {           // permutation bit-reverse
+        let bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) {
+          const a = off + i * stride, b = off + j * stride;
+          let t = re[a]; re[a] = re[b]; re[b] = t; t = im[a]; im[a] = im[b]; im[b] = t;
+        }
+      }
+      for (let len = 2; len <= n; len <<= 1) {
+        const ang = (inv ? 2 : -2) * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
+        for (let i = 0; i < n; i += len) {
+          let cr = 1, ci = 0;
+          for (let k = 0; k < len / 2; k++) {
+            const a = off + (i + k) * stride, b = off + (i + k + len / 2) * stride;
+            const xr = re[b] * cr - im[b] * ci, xi = re[b] * ci + im[b] * cr;
+            re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
+            const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t;
+          }
+        }
+      }
+    };
+    for (let y = 0; y < n; y++) line(y * n, 1);
+    for (let x = 0; x < n; x++) line(x, n);
+  }
+
+  function lumaCrop(src, cx, cy, n) {
+    const x0 = Math.max(0, Math.min(src.width - n, Math.round(cx - n / 2)));
+    const y0 = Math.max(0, Math.min(src.height - n, Math.round(cy - n / 2)));
+    const out = new Float64Array(n * n);
+    const ch = src.kind === 'rgb16' ? 3 : 4;
+    const sc = src.scale || 1, bl = src.black || 0;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const p = ((y0 + y) * src.width + x0 + x) * ch;
+      let v = (src.data[p] + src.data[p + 1] + src.data[p + 2]) / 3;
+      if (ch === 3) v = Math.sqrt(Math.max(0, v / 65535 * sc - bl)); else v /= 255;
+      out[y * n + x] = v;
+    }
+    return out;
+  }
+
+  function estimateMotion(src, cx, cy) {
+    const n = Math.min(512, 1 << Math.floor(Math.log2(Math.min(src.width, src.height))));
+    const re = lumaCrop(src, cx, cy, n), im = new Float64Array(n * n);
+    let mean = 0;
+    for (const v of re) mean += v;
+    mean /= re.length;
+    for (let y = 0; y < n; y++) {                     // fenêtre de Hann : pas d'effet de bord
+      const wy = 0.5 - 0.5 * Math.cos(2 * Math.PI * y / (n - 1));
+      for (let x = 0; x < n; x++) re[y * n + x] = (re[y * n + x] - mean) * wy * (0.5 - 0.5 * Math.cos(2 * Math.PI * x / (n - 1)));
+    }
+    fft2(re, im, n, false);
+    for (let i = 0; i < re.length; i++) { re[i] = Math.log(1e-9 + Math.hypot(re[i], im[i])); im[i] = 0; }
+    fft2(re, im, n, true);
+    // pic négatif le plus marqué entre 3 et 48 px (on ignore l'axe 0 : bruit des lignes/colonnes)
+    let best = 0, bx = 0, by = 0, sum = 0, sum2 = 0, cnt = 0;
+    const R = Math.min(48, n / 4);
+    for (let dy = 0; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      const r = Math.hypot(dx, dy);
+      if (r < 3 || r > R || (dy === 0 && dx < 0)) continue;
+      const v = re[((dy + n) % n) * n + ((dx + n) % n)];
+      sum += v; sum2 += v * v; cnt++;
+      if (v < best) { best = v; bx = dx; by = dy; }
+    }
+    const m = sum / cnt, sd = Math.sqrt(Math.max(1e-12, sum2 / cnt - m * m));
+    const z = (m - best) / sd;                        // force du pic (écarts-types)
+    // Affinage au quart de pixel et au degré près, autour du pic trouvé.
+    const at = (x, y) => {
+      const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+      const g = (i, j) => re[(((y0 + j) % n) + n) % n * n + (((x0 + i) % n) + n) % n];
+      return (g(0, 0) * (1 - fx) + g(1, 0) * fx) * (1 - fy) + (g(0, 1) * (1 - fx) + g(1, 1) * fx) * fy;
+    };
+    const a0 = Math.atan2(by, bx), r0 = Math.hypot(bx, by);
+    let bv = Infinity, ba = a0, br = r0;
+    for (let da = -6; da <= 6; da++) {
+      const a = a0 + da * Math.PI / 180;
+      for (let r = Math.max(3, r0 - 3); r <= Math.min(R, r0 + 3); r += 0.25) {
+        const v = at(Math.cos(a) * r, Math.sin(a) * r);
+        if (v < bv) { bv = v; ba = a; br = r; }
+      }
+    }
+    let angle = Math.round(Math.atan2(-Math.sin(ba), Math.cos(ba)) * 180 / Math.PI); // compté vers le haut, comme le moteur
+    angle = ((angle % 180) + 180) % 180;
+    // un segment de L pixels couvre L + 1 pixels : le pic est à L + 1
+    return { len: Math.max(2, Math.round((br - 1) * 2) / 2), angle, z };
+  }
+
+  function detectMotion() {
+    const img = state.img;
+    if (!img) return;
+    const cx = state.view.zoom === 0 ? img.W / 2 : state.view.cx;
+    const cy = state.view.zoom === 0 ? img.H / 2 : state.view.cy;
+    const r = estimateMotion(img.src, cx, cy);
+    const out = $('blurDetectOut');
+    if (r.z < 3.8) {
+      out.textContent = 'Pas de bougé net détecté ici : la photo est peut-être nette, ou floue de mise au point. Essaie « Mise au point », ou zoome sur une zone détaillée et relance.';
+      return;
+    }
+    state.s.blur = 'motion';
+    state.s.blurLen = Math.min(40, r.len);
+    state.s.blurAngle = r.angle;
+    syncControls();
+    out.textContent = `Bougé détecté : ${String(r.len).replace('.', ',')} px à ${r.angle}° (fiabilité ${r.z > 6 ? 'bonne' : 'moyenne'}). Ajuste si besoin en regardant à 100 %.`;
+    render();
+  }
   els.quality.addEventListener('input', () => { state.s.quality = +els.quality.value; els.qualityOut.textContent = els.quality.value; });
   els.resetBtn.addEventListener('click', () => { applyDefaults(); render(true); });
 
