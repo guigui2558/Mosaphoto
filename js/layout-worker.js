@@ -1,7 +1,7 @@
 /* Calcul de la composition en arrière-plan : l'interface reste fluide.
    1) une composition rapide est envoyée tout de suite,
    2) puis une recherche plus longue l'affine si elle trouve mieux. */
-importScripts('layout.js');
+importScripts('layout.js' + self.location.search); // même version que la page
 
 self.onmessage = (e) => {
   const { id, ars, opts } = e.data;

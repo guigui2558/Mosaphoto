@@ -2,6 +2,11 @@
 (function () {
   'use strict';
 
+  // Version des fichiers (?v=… dans la page) : le worker est chargé avec la même.
+  const ASSET_V = (() => {
+    const src = document.currentScript && document.currentScript.getAttribute('src') || '';
+    return src.includes('?') ? src.slice(src.indexOf('?')) : '';
+  })();
   const MAX_PHOTOS = 100;
   const THUMB_MAX = 640;      // taille des vignettes en mémoire (aperçu)
   const SIDEBAR_THUMB = 120;  // vignettes de la liste
@@ -565,7 +570,7 @@
         // Un calcul en cours ne peut pas être interrompu : on relance un worker neuf.
         if (worker && workerBusy) { worker.terminate(); worker = null; }
         if (!worker) {
-          worker = new Worker('js/layout-worker.js');
+          worker = new Worker('js/layout-worker.js' + ASSET_V);
           worker.onerror = (e) => {
             e.preventDefault();
             workerOk = false; worker = null; workerBusy = false;

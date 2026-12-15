@@ -82,6 +82,11 @@ Elle s'ouvre alors en plein écran, avec son icône et des raccourcis Mosaïque 
 (appui long sur l'icône), et fonctionne **hors ligne**, y compris le décodage RAW.
 Les mises à jour du site arrivent automatiquement à la prochaine ouverture avec une connexion.
 
+## Mise en ligne
+
+Avant chaque mise en ligne, lancer `./bump-version.sh` : il change le `?v=` des CSS/JS dans les
+pages, pour que le navigateur ne mélange jamais une page neuve avec un ancien script en cache.
+
 ## Fichiers
 
 - `index.html` — interface
