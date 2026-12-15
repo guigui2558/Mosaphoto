@@ -31,6 +31,9 @@ Aucune installation, aucun serveur : ouvrez `index.html` dans un navigateur
   en grille régulière centrée.
 - **Photo principale** : ★ sur une vignette pour la mettre en grand (bloc sur un côté, le
   reste autour) ; en carrousel elle ouvre la 1re slide. Compatible avec le cadre identique.
+- **Prévisualiser avant de télécharger** : le bouton principal rend l'image finale et l'affiche
+  en plein écran (slides à faire défiler, heure simulée pour un fond d'écran) ; on télécharge
+  ou on partage depuis cet aperçu. Le bouton retour d'Android ferme l'aperçu.
 - **Composition perso** : glisser une photo sur une autre pour les échanger, toucher une
   photo puis la faire glisser pour la recadrer, la mettre en principale ou la retirer.
 - Réglages : espacement, coins arrondis, couleur de fond, bordure, garder l'ordre d'import,

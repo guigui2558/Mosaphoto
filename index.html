@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mosaphoto — mur de photos</title>
   <meta name="description" content="Créez une mosaïque de photos (jusqu'à 100) composée automatiquement, en 4K ou 1080p, portrait ou paysage.">
-  <link rel="stylesheet" href="css/style.css?v=202612150018">
+  <link rel="stylesheet" href="css/style.css?v=202612150030">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -172,7 +172,7 @@
         </div>
         <button class="btn primary" id="exportBtn" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12m0 0-4-4m4 4 4-4M4 20h16"/></svg>
-          <span id="exportLabel">Télécharger la mosaïque</span>
+          <span id="exportLabel">Prévisualiser</span>
           <i class="btn-fill" id="exportFill"></i>
         </button>
         <p class="result" id="result" hidden></p>
@@ -208,8 +208,26 @@
     </section>
   </main>
 
-  <script src="js/layout.js?v=202612150018"></script>
-  <script src="js/app.js?v=202612150018"></script>
-  <script src="js/pwa.js?v=202612150018"></script>
+  <div class="pv" id="pv" hidden role="dialog" aria-modal="true" aria-labelledby="pvTitle">
+    <div class="pv-top">
+      <b id="pvTitle"></b>
+      <button class="btn ghost iconbtn" id="pvClose" aria-label="Fermer l'aperçu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="pv-imgs" id="pvImgs"></div>
+    <div class="pv-bottom">
+      <p class="pv-info" id="pvInfo"></p>
+      <label class="check" id="pvClockWrap" hidden><input type="checkbox" id="pvClock" checked> Simuler l'heure de l'écran verrouillé</label>
+      <div class="pv-acts">
+        <button class="btn ghost" id="pvShare" hidden>Partager</button>
+        <button class="btn primary" id="pvDl">Télécharger</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/layout.js?v=202612150030"></script>
+  <script src="js/app.js?v=202612150030"></script>
+  <script src="js/pwa.js?v=202612150030"></script>
 </body>
 </html>

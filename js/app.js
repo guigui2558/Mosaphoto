@@ -881,12 +881,8 @@
         files.push({ name, blob: enc.blob });
       }
 
-      // Téléchargement : un fichier par slide, espacés pour que le navigateur les accepte.
-      for (let i = 0; i < files.length; i++) {
-        downloadBlob(files[i].blob, files[i].name);
-        if (i < files.length - 1) await new Promise((r) => setTimeout(r, 350));
-      }
       state.lastFiles = files;
+      state.lastDims = [W, H];
 
       let note = '';
       if (adjusted) note += ` · qualité réduite sur ${N > 1 ? `${adjusted} slide(s)` : 'l\u2019image'} pour tenir sous ${state.s.maxSize} Mo`;
@@ -899,6 +895,7 @@
         : `<b>${files[0].name}</b><br>${W} × ${H} · <b>${fmtBytes(weight)}</b> (originaux : ${fmtBytes(total)})${note}`;
       els.result.hidden = false;
       updateShareButton();
+      openPreview(note);
     } catch (e) {
       console.error(e);
       els.result.textContent = 'Erreur pendant l\u2019export : ' + e.message;
@@ -937,8 +934,87 @@
   function updateExportLabel() {
     if (state.exporting) return;
     const n = state.layout ? state.layout.slides || 1 : 1;
-    els.exportLabel.textContent = n > 1 ? `Télécharger les ${n} slides` : 'Télécharger la mosaïque';
+    els.exportLabel.textContent = n > 1 ? `Prévisualiser les ${n} slides` : 'Prévisualiser';
   }
+
+  /* --------------------------------------------------- aperçu avant téléchargement
+     Le bouton principal rend l'image finale (pleine résolution) et l'affiche
+     en grand ; on télécharge ou on partage ensuite depuis cet aperçu. */
+  const pv = {
+    box: $('pv'), imgs: $('pvImgs'), info: $('pvInfo'), title: $('pvTitle'),
+    dl: $('pvDl'), share: $('pvShare'), close: $('pvClose'), clock: $('pvClock'), clockWrap: $('pvClockWrap'),
+    urls: [], open: false,
+  };
+  function downloadAll() {
+    const files = state.lastFiles;
+    if (!files) return;
+    // un fichier par slide, espacés pour que le navigateur les accepte
+    files.forEach((f, i) => setTimeout(() => downloadBlob(f.blob, f.name), i * 350));
+  }
+  function openPreview(note) {
+    const files = state.lastFiles;
+    if (!files) return;
+    pv.urls.forEach((u) => URL.revokeObjectURL(u));
+    pv.urls = files.map((f) => URL.createObjectURL(f.blob));
+    pv.imgs.innerHTML = '';
+    const isScreen = state.s.orientation === 'screen';
+    files.forEach((f, i) => {
+      const item = document.createElement('div');
+      item.className = 'pv-item';
+      const fr = document.createElement('div');
+      fr.className = 'pv-frame';
+      const img = document.createElement('img');
+      img.src = pv.urls[i];
+      img.alt = f.name;
+      fr.appendChild(img);
+      if (isScreen) {
+        const ck = document.createElement('div');
+        ck.className = 'pv-clock';
+        const d = new Date();
+        ck.innerHTML = `<b>${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</b><span>${d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</span>`;
+        fr.appendChild(ck);
+        const fit = () => { ck.style.fontSize = (img.clientHeight * 0.034) + 'px'; };
+        img.addEventListener('load', fit);
+        new ResizeObserver(fit).observe(img);
+      }
+      if (files.length > 1) {
+        const n = document.createElement('span');
+        n.className = 'pv-num';
+        n.textContent = `${i + 1}/${files.length}`;
+        fr.appendChild(n);
+      }
+      item.appendChild(fr);
+      pv.imgs.appendChild(item);
+    });
+    const [W, H] = state.lastDims;
+    const weight = files.reduce((t, f) => t + f.blob.size, 0);
+    pv.title.textContent = files.length > 1 ? `${files.length} slides · ${W} × ${H}` : `${W} × ${H}`;
+    pv.info.textContent = `${fmtBytes(weight)}${files.length > 1 ? ' au total' : ''}${note ? note : ''}` +
+      (files.length > 1 ? ' · fais défiler pour voir les slides' : '');
+    pv.clockWrap.hidden = !isScreen;
+    pv.box.classList.toggle('noclock', !pv.clock.checked);
+    pv.dl.textContent = files.length > 1 ? `Télécharger les ${files.length} images` : 'Télécharger';
+    const sf = shareFiles();
+    pv.share.hidden = !(sf && navigator.canShare && navigator.share && navigator.canShare({ files: sf }));
+    pv.box.hidden = false;
+    document.body.classList.add('pv-on');
+    if (!pv.open) { pv.open = true; try { history.pushState({ pv: 1 }, ''); } catch (e) { /* ignoré */ } }
+    pv.dl.focus();
+  }
+  function closePreview(fromHistory) {
+    if (!pv.open) return;
+    pv.open = false;
+    pv.box.hidden = true;
+    document.body.classList.remove('pv-on');
+    if (!fromHistory) { try { history.back(); } catch (e) { /* ignoré */ } }
+  }
+  pv.close.addEventListener('click', () => closePreview(false));
+  pv.dl.addEventListener('click', downloadAll);
+  pv.share.addEventListener('click', () => els.shareBtn.click());
+  pv.clock.addEventListener('change', () => pv.box.classList.toggle('noclock', !pv.clock.checked));
+  // bouton retour d'Android : ferme l'aperçu au lieu de quitter la page
+  window.addEventListener('popstate', () => closePreview(true));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && pv.open) closePreview(false); });
 
   /* ------------------------------------------------- composition perso
      Mode retouche : glisser une photo sur une autre les échange ; toucher une
