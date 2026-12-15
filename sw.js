@@ -4,7 +4,7 @@
  * version (le cache HTTP du navigateur évite de tout retélécharger) ; hors ligne,
  * on sert la copie gardée en cache. Les photos ne passent jamais par ici.
  */
-const VERSION = 'mosaphoto-v7';
+const VERSION = 'mosaphoto-v8';
 const SHELL = [
   './', 'index.html', 'denoise.html', 'manifest.webmanifest',
   'css/style.css',

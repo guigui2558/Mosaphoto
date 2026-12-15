@@ -79,6 +79,12 @@ Onglet à part pour retirer le bruit numérique d'une photo, sans l'effet « pea
 Limites : nécessite WebGL2 ; le décodage RAW ne fonctionne qu'avec le site hébergé (pas en `file://`) ;
 les métadonnées EXIF ne sont recopiées que dans le DNG ; les très grosses photos (> 40 Mpx) peuvent saturer la mémoire d'un téléphone.
 
+### Défloutage
+
+Section « Flou » : **Bougé** (flou en ligne droite, longueur + direction, détection automatique
+par le cepstre de la zone affichée) ou **Mise au point** (flou gaussien). Déconvolution de
+Richardson-Lucy sur la luminance déjà débruitée (GPU), appliquée aussi aux exports et au DNG.
+
 ## Installer comme une application (Android, ordinateur)
 
 Mosaphoto est une PWA : depuis le site en ligne, Chrome ou Edge proposent de l'installer

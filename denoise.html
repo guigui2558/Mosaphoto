@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mosaphoto — débruitage</title>
   <meta name="description" content="Retirez le bruit numérique de vos photos (JPEG ou RAW) sans les lisser, directement dans le navigateur.">
-  <link rel="stylesheet" href="css/style.css?v=202612151751">
+  <link rel="stylesheet" href="css/style.css?v=202612151753">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -144,7 +144,16 @@
             <li>Exportez en <b>PNG</b> si vous comptez retravailler la photo ensuite (pas de perte de qualité).</li>
           </ul>
         </details>
-        <details>
+        <details><summary>Photo floue (bougé, mise au point)</summary>
+            <ol>
+              <li>Zoome à 100 % sur une zone détaillée (contours, texte, yeux).</li>
+              <li>Choisis <b>Bougé</b> puis <b>Détecter le bougé</b> : longueur et direction sont estimées sur la zone affichée.</li>
+              <li>Ajuste la longueur : trop courte, ça reste flou ; trop longue, des doubles contours apparaissent.</li>
+              <li>Flou rond et uniforme (mise au point ratée) : choisis <b>Mise au point</b> et monte le rayon doucement.</li>
+              <li>Ça rattrape un flou de quelques pixels, pas une photo très floue ou un sujet qui bouge seul.</li>
+            </ol>
+          </details>
+          <details>
           <summary>Bon à savoir</summary>
           <ul>
             <li>Tout est calculé sur votre appareil, rien n'est envoyé.</li>
@@ -185,9 +194,9 @@
     </section>
   </main>
 
-  <script src="js/denoise-engine.js?v=202612151751"></script>
-  <script src="js/dng-writer.js?v=202612151751"></script>
-  <script src="js/denoise-app.js?v=202612151751"></script>
-  <script src="js/pwa.js?v=202612151751"></script>
+  <script src="js/denoise-engine.js?v=202612151753"></script>
+  <script src="js/dng-writer.js?v=202612151753"></script>
+  <script src="js/denoise-app.js?v=202612151753"></script>
+  <script src="js/pwa.js?v=202612151753"></script>
 </body>
 </html>
