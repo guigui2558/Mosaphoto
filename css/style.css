@@ -264,3 +264,6 @@ body.fs .dn-stage { position: fixed; inset: 0; z-index: 50; height: auto !import
 .editbar { width: 100%; max-width: 760px; display: flex; flex-direction: column; gap: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
 .editacts { display: flex; gap: 6px; flex-wrap: wrap; }
 .editacts .btn { padding: 7px 12px; font-size: 13px; flex: 1 1 auto; }
+
+.seg button.wide { flex-direction: column; }
+.seg button.wide span { font-weight: 600; }

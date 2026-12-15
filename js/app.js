@@ -9,6 +9,27 @@
   const BASE = { landscape: [3840, 2160], portrait: [2160, 3840], square: [2160, 2160], insta: [2160, 2700] };
   const RES_SCALE = { '4k': 1, '1080': 0.5 };
 
+  /* Fond d'écran : taille réelle de l'écran en pixels physiques. Sur téléphone
+     ou tablette on la met toujours en portrait (le fond d'écran est vertical). */
+  function screenSize() {
+    const dpr = window.devicePixelRatio || 1;
+    // Avec un ratio de pixels fractionnaire (ex. 2,625), screen.width est arrondi
+    // en px CSS : 412 × 2,625 = 1081,5 pour un vrai 1080. On recale sur la dizaine.
+    const snap = (v) => {
+      const x = v * dpr;
+      if (Number.isInteger(dpr)) return Math.round(x);
+      const t = Math.round(x / 10) * 10;
+      return Math.abs(t - x) <= 3 ? t : Math.round(x);
+    };
+    let w = snap(screen.width), h = snap(screen.height);
+    const touch = matchMedia('(pointer: coarse)').matches;
+    if (touch && w > h) [w, h] = [h, w];
+    // pas d'écran plus grand que 4K de large, côtés pairs
+    const k = Math.min(1, 3840 / Math.max(w, h));
+    return k < 1 ? [Math.round(w * k / 2) * 2, Math.round(h * k / 2) * 2] : [w, h];
+  }
+  BASE.screen = screenSize();
+
   const $ = (id) => document.getElementById(id);
   const els = {
     status: $('status'), count: $('count'), dropzone: $('dropzone'), fileInput: $('fileInput'),
@@ -419,7 +440,12 @@
 
   // 1080p en carré = 1080 × 1080, en 4:5 = 1080 × 1350 (publications Instagram).
   function updateResLabels() {
+    BASE.screen = screenSize();
     const [w, h] = BASE[state.s.orientation];
+    const scr = state.s.orientation === 'screen';
+    document.getElementById('res4kName').textContent = scr ? 'Écran' : '4K';
+    document.getElementById('resScreen').textContent = `${BASE.screen[0]} × ${BASE.screen[1]} px`;
+    document.getElementById('screenHint').hidden = !scr;
     document.getElementById('res4k').textContent = `${w} × ${h}`;
     document.getElementById('res1080').textContent = `${w / 2} × ${h / 2}`;
   }
@@ -749,8 +775,8 @@
     const k = W / L.slideW;
     const radius = state.s.radius * k;
     const ext = state.s.format === 'image/webp' ? 'webp' : 'jpg';
-    const fmt = { portrait: 'portrait', square: 'carre', insta: '4x5', landscape: 'paysage' }[state.s.orientation];
-    const res = state.s.resolution === '4k' ? '4k' : '1080p';
+    const fmt = { portrait: 'portrait', square: 'carre', insta: '4x5', landscape: 'paysage', screen: 'fond-ecran' }[state.s.orientation];
+    const res = state.s.orientation === 'screen' ? `${W}x${H}` : state.s.resolution === '4k' ? '4k' : '1080p';
     try {
       // Cellules de chaque slide (une photo à cheval apparaît dans deux slides).
       const perSlide = [];
@@ -1070,10 +1096,15 @@
     seg.addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b || b.disabled) return;
-      seg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+      // un même réglage peut avoir plusieurs groupes de boutons (ex. format + fond d'écran)
+      document.querySelectorAll(`.seg[data-name="${name}"] button`).forEach((x) => x.classList.toggle('on', x === b));
       state.s[name] = b.dataset.value;
       saveSettings();
       if (name === 'frame') els.frameOpts.hidden = state.s.frame !== 'same';
+      if (name === 'orientation' && b.dataset.value === 'screen') {
+        state.s.resolution = '4k';
+        document.querySelectorAll('[data-name="resolution"] button').forEach((x) => x.classList.toggle('on', x.dataset.value === '4k'));
+      }
       if (name === 'orientation' || name === 'frame') scheduleLayout();
       else { updateSlidesUI(); updateMeta(); }
     });
@@ -1085,7 +1116,7 @@
   els.slides.addEventListener('change', () => {
     state.s.slides = +els.slides.value;
     // Un carrousel Instagram se fait en 4:5 ou en carré : on bascule si besoin.
-    if (state.s.slides > 1 && (state.s.orientation === 'landscape' || state.s.orientation === 'portrait')) {
+    if (state.s.slides > 1 && (state.s.orientation === 'landscape' || state.s.orientation === 'portrait' || state.s.orientation === 'screen')) {
       state.s.orientation = 'insta';
       document.querySelectorAll('[data-name="orientation"] button').forEach((b) => b.classList.toggle('on', b.dataset.value === 'insta'));
       setStatus('Format 4:5 sélectionné pour le carrousel (le carré marche aussi).');
