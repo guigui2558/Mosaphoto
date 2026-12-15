@@ -61,6 +61,7 @@
       gap: 8, radius: 0, bg: '#ffffff', border: true, keepOrder: false,
       quality: 85, maxSize: 5, slides: 1, pano: false,
       frame: 'free', ratio: '0', heroKey: '',
+      topFree: false, topPct: 28, topFill: 'blur',
     },
     edit: { on: false, sel: -1, drag: null, edited: false, interrupted: false },
   };
@@ -451,6 +452,8 @@
     document.getElementById('res4kName').textContent = scr ? 'Écran' : '4K';
     document.getElementById('resScreen').textContent = `${BASE.screen[0]} × ${BASE.screen[1]} px`;
     document.getElementById('screenHint').hidden = !scr;
+    document.getElementById('topOpts').hidden = !scr;
+    document.getElementById('topMore').hidden = !state.s.topFree;
     document.getElementById('res4k').textContent = `${w} × ${h}`;
     document.getElementById('res1080').textContent = `${w / 2} × ${h / 2}`;
   }
@@ -491,6 +494,8 @@
     if (![...els.ratio.options].some((o) => o.value === state.s.ratio)) state.s.ratio = '0';
     els.ratio.value = state.s.ratio;
     els.frameOpts.hidden = state.s.frame !== 'same';
+    $('topFree').checked = state.s.topFree;
+    $('topPct').value = state.s.topPct; $('topPctOut').textContent = state.s.topPct + ' %';
   }
 
   let layoutTimer = 0;
@@ -540,8 +545,39 @@
     drawPreview();
   }
 
+  /* Zone libre en haut du fond d'écran (null si désactivée). */
+  function topZone(H) {
+    if (state.s.orientation !== 'screen' || !state.s.topFree || state.s.slides > 1) return null;
+    return { h: Math.round(H * state.s.topPct / 100), mode: state.s.topFill };
+  }
+
+  /* Haut du fond d'écran : photo très floutée (réduite puis agrandie). */
+  function drawTopFill(ctx, L, k) {
+    const t = L.top;
+    if (!t || !t.h || t.mode !== 'blur' || !t.photo || !t.photo.thumb) return;
+    const w = L.W * k, h = t.h * k;
+    const src = t.photo.thumb;
+    const tiny = canvas(24, Math.max(4, Math.round(24 * h / w)));
+    const g = tiny.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    // même cadrage "cover" que les cellules, centré sur le point d'intérêt
+    drawCell(g, src, src.width, src.height, t.photo.focus, 0, 0, tiny.width, tiny.height, 0, true);
+    const mid = canvas(tiny.width * 4, tiny.height * 4);
+    const gm = mid.getContext('2d');
+    gm.imageSmoothingEnabled = true; gm.imageSmoothingQuality = 'high';
+    gm.drawImage(tiny, 0, 0, mid.width, mid.height);
+    ctx.save();
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(mid, 0, 0, w, h);
+    // léger voile sombre : l'heure (en blanc) reste lisible
+    ctx.fillStyle = 'rgba(0,0,0,.18)';
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+    tiny.width = mid.width = 0;
+  }
+
   function runLayout() {
-    const photos = readyPhotos();
+    let photos = readyPhotos();
     updateButtons();
     const job = ++jobId;
     if (!photos.length) {
@@ -553,9 +589,31 @@
     }
     const [W, H] = baseSize();
     const gap = state.s.gap;
+    const pad = state.s.border ? gap : 0;
+    // Fond d'écran : zone libre en haut (heure, widgets). La mosaïque est calculée
+    // dans la partie basse ; en mode « photo », une photo seule remplit le haut.
+    const top = topZone(H);
+    let all = photos;
+    let topPhoto = null;
+    if (top) {
+      if (top.mode === 'photo' && photos.length > 1) {
+        topPhoto = photos.find((p) => p.key === state.s.heroKey) || photos[0];
+        photos = photos.filter((p) => p !== topPhoto);
+        all = [...photos, topPhoto];
+      } else if (top.mode === 'blur') {
+        top.photo = photos.find((p) => p.key === state.s.heroKey) || photos[0];
+      }
+    }
+    const offY = top ? top.h + (topPhoto && !pad ? gap : 0) : 0;
+    const post = (res) => {
+      if (!top) return res;
+      const cells = res.cells.map((c) => ({ ...c, y: c.y + offY }));
+      if (topPhoto) cells.push({ index: photos.length, x: pad, y: pad, w: W - 2 * pad, h: top.h - pad });
+      return { ...res, cells, top: { ...top, h: topPhoto ? 0 : top.h } };
+    };
     const ars = photos.map((p) => p.ar);
     const opts = {
-      width: W, height: H, gap, padding: state.s.border ? gap : 0,
+      width: W, height: H - offY, gap, padding: pad,
       keepOrder: state.s.keepOrder, seed: state.seed,
       slides: state.s.slides, pano: state.s.pano,
       uniform: state.s.frame === 'same', ratio: +state.s.ratio,
@@ -581,7 +639,7 @@
           if (e.data.id !== jobId) return;
           if (e.data.final) workerBusy = false;
           else layoutProg.expected = e.data.expectedMs;
-          applyLayout(e.data.res, photos, W, H, e.data.final);
+          applyLayout(post(e.data.res), all, W, H, e.data.final);
         };
         workerBusy = true;
         worker.postMessage({ id: job, ars, opts });
@@ -596,11 +654,11 @@
       const t0 = performance.now();
       const quick = MosaicLayout.computeSlides(ars, { ...opts, timeBudget: 60 });
       layoutProg.expected = (performance.now() - t0) * 3 + 750;
-      applyLayout(quick, photos, W, H, false);
+      applyLayout(post(quick), all, W, H, false);
       setTimeout(() => {
         if (job !== jobId) return;
         const full = MosaicLayout.computeSlides(ars, { ...opts, timeBudget: 250 });
-        applyLayout(full.score < quick.score ? full : quick, photos, W, H, true);
+        applyLayout(post(full.score < quick.score ? full : quick), all, W, H, true);
       }, 30);
     }, 30);
   }
@@ -623,6 +681,7 @@
     const k = cv.width / L.W;
     ctx.fillStyle = state.s.bg;
     ctx.fillRect(0, 0, cv.width, cv.height);
+    drawTopFill(ctx, L, k);
     for (const c of L.cells) {
       const p = L.photos[c.index];
       const x0 = Math.round(c.x * k), y0 = Math.round(c.y * k);
@@ -705,7 +764,7 @@
     const parts = [
       L.slides > 1 ? `${L.slides} slides de ${w} × ${h}${L.mode === 'pano' ? ' (panorama)' : ''}` : `${w} × ${h}`,
       `${p.length} photo${p.length > 1 ? 's' : ''} (${nL} paysage, ${nP} portrait${nS ? `, ${nS} carrée` : ''})`,
-      `composition ${dir}${state.edit.edited ? ' · retouchée à la main' : ''}`,
+      `composition ${dir}${state.edit.edited ? ' · retouchée à la main' : ''}${topZone(1000) ? ` · haut libre ${state.s.topPct} %` : ''}`,
       `recadrage moyen ${L.cropPct < 0.1 ? '< 0,1' : L.cropPct.toFixed(1).replace('.', ',')} %`,
       `originaux ${fmtBytes(total)}`,
     ];
@@ -798,6 +857,7 @@
         const ctx = cv.getContext('2d');
         ctx.fillStyle = state.s.bg;
         ctx.fillRect(0, 0, W, H);
+        if (sI === 0) drawTopFill(ctx, L, k);
         const off = sI * W;
         for (const c of perSlide[sI]) {
           done++;
@@ -1110,7 +1170,7 @@
         state.s.resolution = '4k';
         document.querySelectorAll('[data-name="resolution"] button').forEach((x) => x.classList.toggle('on', x.dataset.value === '4k'));
       }
-      if (name === 'orientation' || name === 'frame') scheduleLayout();
+      if (name === 'orientation' || name === 'frame' || name === 'topFill') scheduleLayout();
       else { updateSlidesUI(); updateMeta(); }
     });
   });
@@ -1150,6 +1210,9 @@
     renderThumbs(); updateHeroUI(); setStatus('Photos effacées.'); scheduleLayout();
   });
   els.ratio.addEventListener('change', () => { state.s.ratio = els.ratio.value; scheduleLayout(); });
+  const topFree = $('topFree'), topPct = $('topPct'), topPctOut = $('topPctOut');
+  topFree.addEventListener('change', () => { state.s.topFree = topFree.checked; scheduleLayout(); });
+  topPct.addEventListener('input', () => { state.s.topPct = +topPct.value; topPctOut.textContent = topPct.value + ' %'; scheduleLayout(); });
   els.heroClear.addEventListener('click', () => setHero(''));
   setupEditing();
 

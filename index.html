@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mosaphoto — mur de photos</title>
   <meta name="description" content="Créez une mosaïque de photos (jusqu'à 100) composée automatiquement, en 4K ou 1080p, portrait ou paysage.">
-  <link rel="stylesheet" href="css/style.css?v=202612150014">
+  <link rel="stylesheet" href="css/style.css?v=202612150018">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -66,7 +66,20 @@
             <span>📱 Fond d'écran de cet appareil</span><small id="resScreen"></small>
           </button>
         </div>
-        <p class="hint" id="screenHint" hidden>Taille exacte de ton écran, pixel pour pixel. Ouvre la page sur le téléphone qui recevra le fond d'écran. Astuce : l'heure et les widgets couvrent le haut, une photo principale placée en bas reste bien visible.</p>
+        <p class="hint" id="screenHint" hidden>Taille exacte de ton écran, pixel pour pixel. Ouvre la page sur le téléphone qui recevra le fond d'écran.</p>
+        <div class="sub" id="topOpts" hidden>
+          <label class="check"><input type="checkbox" id="topFree"> Laisser le haut libre pour l'heure</label>
+          <div id="topMore" class="topmore" hidden>
+            <label class="row">Hauteur de la zone <output id="topPctOut">28 %</output></label>
+            <input type="range" id="topPct" min="10" max="50" value="28">
+            <div class="seg small" role="radiogroup" data-name="topFill">
+              <button data-value="blur" class="on">Photo floutée</button>
+              <button data-value="color">Couleur</button>
+              <button data-value="photo">Une photo</button>
+            </div>
+            <p class="hint"><b>Photo floutée</b> : flou de la photo principale (ou de la 1re). <b>Couleur</b> : couleur de fond. <b>Une photo</b> : la photo principale remplit le haut, la mosaïque est dessous. C'est le mode à choisir pour l'effet de profondeur de l'horloge Xiaomi (HyperOS) : prends une photo avec un sujet net (personne, animal).</p>
+          </div>
+        </div>
         <div class="seg" role="radiogroup" data-name="resolution">
           <button data-value="4k" class="on"><span id="res4kName">4K</span><small id="res4k">3840 × 2160</small></button>
           <button data-value="1080" >1080p<small id="res1080">1920 × 1080</small></button>
@@ -195,8 +208,8 @@
     </section>
   </main>
 
-  <script src="js/layout.js?v=202612150014"></script>
-  <script src="js/app.js?v=202612150014"></script>
-  <script src="js/pwa.js?v=202612150014"></script>
+  <script src="js/layout.js?v=202612150018"></script>
+  <script src="js/app.js?v=202612150018"></script>
+  <script src="js/pwa.js?v=202612150018"></script>
 </body>
 </html>

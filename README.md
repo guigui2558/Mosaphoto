@@ -24,7 +24,9 @@ Aucune installation, aucun serveur : ouvrez `index.html` dans un navigateur
     composition qui **recadre le moins** (souvent < 1 %) avec des tailles homogènes ;
   - recadrage résiduel centré sur le **point d'intérêt** de chaque photo (zone la plus détaillée).
 - **Fond d'écran de cet appareil** : format à la taille exacte de l'écran (pixels physiques,
-  en portrait sur téléphone), pour un fond d'écran sans recadrage.
+  en portrait sur téléphone), pour un fond d'écran sans recadrage. Option « Laisser le haut
+  libre pour l'heure » (10–50 %) remplie d'une photo floutée, de la couleur de fond, ou d'une
+  seule photo (utile pour l'effet de profondeur de l'horloge Xiaomi HyperOS).
 - **Cadre identique** : toutes les photos au même ratio (auto, 1:1, 4:5, 2:3, 3:2, 16:9),
   en grille régulière centrée.
 - **Photo principale** : ★ sur une vignette pour la mettre en grand (bloc sur un côté, le

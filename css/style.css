@@ -267,3 +267,5 @@ body.fs .dn-stage { position: fixed; inset: 0; z-index: 50; height: auto !import
 
 .seg button.wide { flex-direction: column; }
 .seg button.wide span { font-weight: 600; }
+.topmore { display: flex; flex-direction: column; gap: 6px; }
+.topmore[hidden] { display: none; }
